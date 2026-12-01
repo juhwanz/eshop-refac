@@ -195,3 +195,7 @@ label input { font-weight: 400; }
   .site-nav { gap: .5rem; }
   .panel { padding: 1rem; }
 }
+@media (max-width: 480px) {
+  .header-inner { flex-wrap: wrap; row-gap: 0; padding-top: .65rem; }
+  .site-nav { order: 1; width: 100%; min-height: 2.75rem; }
+}

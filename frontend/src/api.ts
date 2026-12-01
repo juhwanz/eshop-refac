@@ -34,7 +34,7 @@ interface Credentials {
 }
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message)
   }
 }
@@ -68,7 +68,7 @@ async function request<T>(path: string, options: {
     const fallback = response.status >= 500
       ? 'API 서버에 연결할 수 없거나 서버에서 오류가 발생했습니다.'
       : '요청을 처리하지 못했습니다.'
-    throw new ApiError(payload?.message || fallback, response.status)
+    throw new ApiError(payload?.message || fallback, response.status, payload?.code)
   }
   if (!payload || !('data' in payload)) throw new Error('API 응답 형식을 확인해 주세요.')
   return payload.data
@@ -104,8 +104,8 @@ export const api = {
   queue(id: number, token: string, signal?: AbortSignal) {
     return request<QueueState>('/products/' + id + '/queue', { token, signal })
   },
-  joinQueue(id: number, token: string) {
-    return request<QueueState>('/products/' + id + '/queue', { method: 'POST', token })
+  joinQueue(id: number, token: string, signal?: AbortSignal) {
+    return request<QueueState>('/products/' + id + '/queue', { method: 'POST', token, signal })
   },
   order({ productId, count, key }: OrderRequest, token: string) {
     return request<{ orderId: number }>('/orders', {

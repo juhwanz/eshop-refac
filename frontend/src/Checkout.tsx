@@ -166,6 +166,12 @@ export function Checkout({ productId, token, attempt, onAttempt, onProduct, onLo
             disabled={busy || (!attempt && product.data.stockQuantity === 0)} onClick={() => void action(async () => {
               queue.refresh(await api.joinQueue(productId, token))
             })}>대기열 입장</button>}
+          <details className="backend-note">
+            <summary>상품마다 대기열이 따로 있어요</summary>
+            <p>상품 A의 입장 권한을 사용하거나 제거해도 상품 B의 입장 권한은 유지돼요.</p>
+            <a href="https://github.com/juhwanz/eshop-refac/blob/855c5e50a85cac337d51dd7e72acf5b390195721/src/test/java/com/project/eshop_refact/integration/WaitingQueueIntegrationTest.java#L41"
+              target="_blank" rel="noreferrer">대기열 격리 테스트 코드<span className="demo-sr-only"> (새 탭)</span></a>
+          </details>
         </div>
         {token && <form className="stack checkout-form" onSubmit={submitOrder}>
           {attempt ? <p className="muted small">앞서 전송한 {attempt.count}개 주문을 같은 키로 다시 확인할 수 있어요.</p>

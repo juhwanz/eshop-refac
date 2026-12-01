@@ -5,6 +5,7 @@ import type { Product } from './api'
 import { Auth } from './Auth'
 import type { Session } from './Auth'
 import { AdminProducts } from './AdminProducts'
+import { BackendDemo } from './BackendDemo'
 import { Catalog } from './Catalog'
 import { Checkout } from './Checkout'
 import type { CheckoutAttempt } from './Checkout'
@@ -19,12 +20,15 @@ const pageCopy = {
   catalog: { title: '스토어', description: '상품을 선택하고 대기열에 입장해 주문하세요.' },
   orders: { title: '주문 내역', description: '주문 상태를 확인하고 필요한 주문을 취소하세요.' },
   admin: { title: '상품 관리', description: '신규 상품을 등록하거나 목록에서 상품을 골라 가격을 수정하세요.' },
+  demo: { title: '백엔드 시연', description: '같은 주문이 반복되거나 주문이 한꺼번에 몰리면 어떻게 처리되는지 확인하세요.' },
 }
+type View = keyof typeof pageCopy
+const demoHash = '#backend-demo'
 
 function App() {
   const [session, setSession] = useState<StoreSession | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
-  const [view, setView] = useState<keyof typeof pageCopy>('catalog')
+  const [view, setView] = useState<View>(() => window.location.hash === demoHash ? 'demo' : 'catalog')
   const [selected, setSelected] = useState<number | null>(null)
   const [updates, setUpdates] = useState<Record<number, Product>>({})
   const [catalogVersion, setCatalogVersion] = useState(0)
@@ -33,6 +37,23 @@ function App() {
   const side = useRef<HTMLElement>(null)
   const revealPanel = useRef(false)
   const admin = session?.canManageProducts ? session : null
+
+  useEffect(() => {
+    function syncView() {
+      setView((current) => window.location.hash === demoHash ? 'demo' : current === 'demo' ? 'catalog' : current)
+    }
+    window.addEventListener('hashchange', syncView)
+    return () => window.removeEventListener('hashchange', syncView)
+  }, [])
+
+  function navigate(nextView: View) {
+    if (nextView === 'demo' && window.location.hash !== demoHash) {
+      window.history.pushState(null, '', demoHash)
+    } else if (nextView !== 'demo' && window.location.hash === demoHash) {
+      window.history.pushState(null, '', window.location.pathname + window.location.search)
+    }
+    setView(nextView)
+  }
 
   useEffect(() => {
     if (!revealPanel.current) return
@@ -55,6 +76,7 @@ function App() {
   }
 
   function openAuth() {
+    if (view === 'demo') navigate('catalog')
     revealPanel.current = true
     setAuthOpen(true)
   }
@@ -102,13 +124,14 @@ function App() {
   return <>
     <header className="site-header">
       <div className={admin ? 'header-inner has-admin' : 'header-inner'}>
-        <button className="brand" onClick={() => setView('catalog')} aria-label="E-Shop 상품 목록">
+        <button className="brand" onClick={() => navigate('catalog')} aria-label="E-Shop 상품 목록">
           <span><Icon name="bag" size={21} /></span>E-Shop
         </button>
         <nav aria-label="주 메뉴" className="site-nav">
-          <button className="nav-button" aria-current={view === 'catalog' ? 'page' : undefined} onClick={() => setView('catalog')}>스토어</button>
-          <button className="nav-button" aria-current={view === 'orders' ? 'page' : undefined} onClick={() => setView('orders')}>내 주문</button>
-          {admin && <button className="nav-button" aria-current={view === 'admin' ? 'page' : undefined} onClick={() => setView('admin')}>상품 관리</button>}
+          <button className="nav-button" aria-current={view === 'catalog' ? 'page' : undefined} onClick={() => navigate('catalog')}>스토어</button>
+          <button className="nav-button" aria-current={view === 'orders' ? 'page' : undefined} onClick={() => navigate('orders')}>내 주문</button>
+          <button className="nav-button" aria-current={view === 'demo' ? 'page' : undefined} onClick={() => navigate('demo')}>백엔드 시연</button>
+          {admin && <button className="nav-button" aria-current={view === 'admin' ? 'page' : undefined} onClick={() => navigate('admin')}>상품 관리</button>}
         </nav>
         <div className="header-account">
           {session ? <>
@@ -127,7 +150,8 @@ function App() {
       {logoutError && <Feedback error={logoutError} />}
       {view === 'admin' && admin && <AdminProducts token={admin.token}
         updates={updates} version={catalogVersion} onChange={refreshCatalog} />}
-      <div className="layout" hidden={view === 'admin'}>
+      <div hidden={view !== 'demo'}><BackendDemo /></div>
+      {view !== 'demo' && <div className="layout" hidden={view === 'admin'}>
         <div hidden={view !== 'catalog'}>
           <Catalog selected={selected} onSelect={selectProduct} updates={updates} version={catalogVersion} />
         </div>
@@ -156,7 +180,7 @@ function App() {
                 <p>재고를 확인하고 상품별 대기열에 입장할 수 있어요.</p>
               </div>)}
         </aside>
-      </div>
+      </div>}
     </main>
   </>
 }
