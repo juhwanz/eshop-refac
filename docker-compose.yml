@@ -3,7 +3,7 @@ services:
   mariadb:
     image: mariadb:11.8.6
     container_name: eshop-mariadb
-    restart: always
+    restart: "no"
     ports:
       - "${DB_PORT:-3306}:3306"
     environment:
@@ -25,7 +25,7 @@ services:
   redis:
     image: redis:latest
     container_name: eshop-redis
-    restart: always
+    restart: "no"
     ports:
       - "6379:6379"
     environment:
@@ -35,9 +35,9 @@ services:
   eshop-server:
     image: hongjuhwan/eshop-app:latest
     container_name: eshop-server
-    restart: always
+    restart: "no"
     ports:
-      - "8080:8080"
+      - "8082:8080"
     environment:
       # application.yaml의 설정을 환경 변수로 덮어씌워 내부 컨테이너 통신을 연결합니다.
       SPRING_DATASOURCE_URL: "jdbc:mariadb://mariadb:3306/eshop"
@@ -51,6 +51,14 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+
+  frontend:
+    build: ./frontend
+    restart: "no"
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      - eshop-server
 
 volumes:
   mariadb-data:
