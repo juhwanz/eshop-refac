@@ -18,10 +18,10 @@
 | 파일 | 용도 |
 |---|---|
 | `docker-compose.dev.yml` | 기본 로컬 실행에서 Spring Boot가 시작·중지하는 Redis |
-| `docker-compose.yml` | MariaDB·Redis와 Docker Hub의 `latest` 애플리케이션 이미지를 함께 실행하는 참고용 전체 스택 |
+| `docker-compose.yml` | 프런트엔드·Spring Boot·MariaDB·Redis를 함께 실행하는 로컬 시연용 스택 |
 | `docker-compose.prod.yml` | 외부 MariaDB, Redis와 blue/green 애플리케이션 컨테이너를 정의한 참고용 구성 |
 
-`docker-compose.yml`은 현재 작업 트리의 소스를 빌드하지 않고 게시된 `latest` 이미지를 실행합니다. 따라서 [로컬 실행 가이드](getting-started.md)의 기본 개발 경로가 아닙니다.
+`docker-compose.yml`은 작업 트리의 프런트엔드 소스를 빌드하고, Spring Boot는 Docker Hub에 게시된 `latest` 이미지로 실행합니다. [프런트엔드 실행 가이드](../frontend/README.md)에서 접속 주소와 명령을 확인할 수 있습니다.
 
 ## 수동 blue/green 스크립트
 
