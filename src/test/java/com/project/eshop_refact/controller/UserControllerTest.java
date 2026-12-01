@@ -263,4 +263,26 @@ class UserControllerTest {
     private UserDetailsImpl testUserDetails() {
         return new UserDetailsImpl(new User("test@email.com", "password", "tester", UserRoleEnum.USER));
     }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("회원가입 검증 실패: 거부된 비밀번호 원문을 로그에 남기지 않는다")
+    @WithMockUser
+    void signup_validation_failure_does_not_log_password(CapturedOutput output) throws Exception {
+        UserDto.SignupRequest request = new UserDto.SignupRequest();
+        request.setEmail("log-check@test.com");
+        request.setPassword("NoSpecialChar12345");
+        request.setUsername("tester");
+
+        mockMvc.perform(post("/api/users/signup")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT_VALUE"));
+
+        assertThat(output.getAll())
+                .contains("password:Pattern")
+                .doesNotContain(request.getPassword());
+    }
 }

@@ -1,6 +1,7 @@
 package com.project.eshop_refact.integration;
 
 import com.project.eshop_refact.domain.order.OrderRepository;
+import com.project.eshop_refact.domain.order.OrderRequestIdentity;
 import com.project.eshop_refact.domain.order.OrderService;
 import com.project.eshop_refact.domain.order.RedissonLockStockFacade;
 import com.project.eshop_refact.domain.product.Product;
@@ -23,6 +24,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.SpyBean;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -48,6 +50,7 @@ class StockProtectionIntegrationTest extends MariaDbRedisIntegrationTest {
     @Autowired UserRepository users;
     @Autowired WaitingQueueService queue;
     @Autowired JdbcTemplate jdbc;
+    @Autowired StringRedisTemplate redis;
     @Autowired HikariDataSource dataSource;
     @SpyBean ProductService productService;
 
@@ -62,6 +65,10 @@ class StockProtectionIntegrationTest extends MariaDbRedisIntegrationTest {
     void watchdogProtectsLongTransactionWithoutConnectionsForWaiters() throws Exception {
         Long productId = products.save(new Product("watchdog", 100, 2)).getId();
         Long userId = users.save(new User("watchdog@test.com", "password", "watchdog", UserRoleEnum.USER)).getId();
+        Long secondUserId = users.save(new User("watchdog2@test.com", "password", "watchdog2", UserRoleEnum.USER)).getId();
+        for (Long id : new Long[]{userId, secondUserId}) {
+            allow(productId, id);
+        }
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger entries = new AtomicInteger();
@@ -73,7 +80,7 @@ class StockProtectionIntegrationTest extends MariaDbRedisIntegrationTest {
                 assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
             }
             return product;
-        }).when(productService).decreaseStockWithoutLock(anyLong(), anyInt());
+        }).when(productService).decreaseStock(anyLong(), anyInt());
 
         Config config = new Config(client.getConfig());
         config.setLockWatchdogTimeout(3000);
@@ -82,12 +89,12 @@ class StockProtectionIntegrationTest extends MariaDbRedisIntegrationTest {
         ReflectionTestUtils.setField(facade, "waitTime", 10L);
         var executor = Executors.newFixedThreadPool(2);
         try {
-            var first = executor.submit(() -> facade.order(userId, productId, 1));
+            var first = executor.submit(() -> facade.order(userId, productId, 1, OrderRequestIdentity.of("first", productId, 1)));
             assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
             CountDownLatch contenderStarted = new CountDownLatch(1);
             var second = executor.submit(() -> {
                 contenderStarted.countDown();
-                return facade.order(userId, productId, 1);
+                return facade.order(secondUserId, productId, 1, OrderRequestIdentity.of("second", productId, 1));
             });
             assertThat(contenderStarted.await(5, TimeUnit.SECONDS)).isTrue();
             assertThatThrownBy(() -> second.get(4, TimeUnit.SECONDS)).isInstanceOf(TimeoutException.class);
@@ -105,6 +112,10 @@ class StockProtectionIntegrationTest extends MariaDbRedisIntegrationTest {
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
             shortWatchdog.shutdown();
         }
+    }
+
+    private void allow(Long productId, Long userId) {
+        redis.opsForZSet().add("queue:{" + productId + "}:active", userId.toString(), System.currentTimeMillis() + 600_000);
     }
 
     @Test

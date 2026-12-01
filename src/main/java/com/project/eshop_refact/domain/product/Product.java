@@ -8,9 +8,11 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Check;
+import org.hibernate.annotations.ColumnDefault;
 
 /**
  * 상품(Product) 도메인 엔티티
@@ -35,6 +37,16 @@ public class Product {
     @Column(nullable = false)
     private int stockQuantity;
 
+    /**
+     * 낙관적 버전
+     * 상품 락 밖의 가격 변경이나 락 장애로 겹친 쓰기가 오래된 재고·가격으로 행을 덮어쓰지 못하게 합니다.
+     * 기존 테이블에 컬럼이 추가될 때 기존 행도 유효한 버전을 갖도록 기본값을 둡니다.
+     */
+    @Version
+    @ColumnDefault("0")
+    @Column(nullable = false)
+    private long version;
+
     public Product(String name, int price, int stockQuantity) {
         this.name = name;
         this.price = price;
@@ -45,6 +57,9 @@ public class Product {
      * 재고 증가
      */
     public void addStock(int quantity) {
+        if (quantity <= 0) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT_VALUE);
+        }
         this.stockQuantity += quantity;
     }
 

@@ -18,12 +18,9 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -73,7 +70,6 @@ class OrderIdempotencyServiceTest {
     void unrelatedIntegrityFailureIsNotConvertedIntoSuccess() {
         when(redis.opsForValue()).thenReturn(values);
         when(orders.findCompletedOrder(1L, identity)).thenReturn(Optional.empty());
-        when(values.setIfAbsent(anyString(), anyString(), anyLong(), any(TimeUnit.class))).thenReturn(false);
         var failure = new DataIntegrityViolationException("different constraint");
         when(facade.order(1L, 2L, 1, identity)).thenThrow(failure);
         assertThatThrownBy(() -> service.processOrderWithIdempotency("key", 1L, 2L, 1)).isSameAs(failure);

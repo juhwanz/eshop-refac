@@ -17,6 +17,8 @@ public enum ErrorCode {
     INTERNAL_SERVER_ERROR(HttpStatus.INTERNAL_SERVER_ERROR, "서버 내부 오류가 발생했습니다."), // 예상치 못한 에러
     LOCK_ACQUISITION_FAILED(HttpStatus.SERVICE_UNAVAILABLE, "현재 요청이 많아 처리가 지연되고 있습니다."),
     DUPLICATE_RESOURCE(HttpStatus.CONFLICT, "이미 존재하는 데이터입니다."),
+    DATA_INTEGRITY_VIOLATION(HttpStatus.CONFLICT, "요청이 데이터 제약 조건과 충돌합니다."),
+    CONCURRENT_UPDATE(HttpStatus.CONFLICT, "다른 요청이 먼저 데이터를 변경했습니다. 다시 시도해 주세요."),
 
     // --- User ---
     EMAIL_DUPLICATION(HttpStatus.BAD_REQUEST, "이미 가입된 이메일입니다."),

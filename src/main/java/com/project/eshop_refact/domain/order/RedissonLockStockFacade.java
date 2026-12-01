@@ -31,14 +31,14 @@ public class RedissonLockStockFacade {
     @Value("${app.order.lock.wait-time:10}")
     private long waitTime;
 
-    public Long order(Long userId, Long productId, int count) {
-        return order(userId, productId, count, null);
-    }
-
+    /**
+     * 상품 락 안에서 완료 주문 확인, 대기열 권한 확인, 주문 생성, 권한 소비를 순서대로 수행합니다.
+     * 권한은 주문이 실제로 생성된 경우에만 락을 보유한 채 소비하여, 실패한 요청은 같은 권한으로 다시 시도할 수 있고
+     * 같은 사용자의 다음 주문은 소비 결과를 본 뒤에 권한을 확인합니다.
+     */
     public Long order(Long userId, Long productId, int count, OrderRequestIdentity identity) {
         RLock lock = redissonClient.getLock("product:stock:" + productId);
         boolean lockAcquired = false;
-        boolean admitted = false;
 
         try {
             // lease를 지정하지 않아 트랜잭션 종료까지 watchdog이 락을 갱신합니다.
@@ -50,48 +50,37 @@ public class RedissonLockStockFacade {
                 throw new BusinessException(ErrorCode.LOCK_ACQUISITION_FAILED);
             }
 
-            if (identity != null) {
-                Optional<Long> completed = orderService.findCompletedOrder(userId, identity);
-                if (completed.isPresent()) {
-                    return completed.get();
-                }
-                if (!waitingQueueService.isAllowed(userId, productId)) {
-                    throw new BusinessException(ErrorCode.QUEUE_WAITING);
-                }
-                admitted = true;
-                return orderService.order(userId, productId, count, identity);
+            Optional<Long> completed = orderService.findCompletedOrder(userId, identity);
+            if (completed.isPresent()) {
+                return completed.get();
             }
-            return orderService.order(userId, productId, count);
+            if (!waitingQueueService.isAllowed(userId, productId)) {
+                throw new BusinessException(ErrorCode.QUEUE_WAITING);
+            }
+            Long orderId = orderService.order(userId, productId, count, identity);
+            consumePermission(userId, productId);
+            return orderId;
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("서버 에러가 발생했습니다.");
         } finally {
-            try{
-                if(lockAcquired && lock.isHeldByCurrentThread()){
+            try {
+                if (lockAcquired && lock.isHeldByCurrentThread()) {
                     lock.unlock();
                 }
             } catch (RuntimeException cleanupFailure) {
                 log.warn("주문 락 정리 실패 - ProductId: {}", productId, cleanupFailure);
-            } finally {
-                // 해당 상품의 활성 권한을 확인하고 주문을 시도한 경우에만 권한을 소비합니다.
-                if (admitted) {
-                    try {
-                        waitingQueueService.removeUser(userId, productId);
-                    } catch (RuntimeException cleanupFailure) {
-                        log.warn("주문 대기열 정리 실패 - UserId: {}, ProductId: {}", userId, productId, cleanupFailure);
-                    }
-                }
             }
         }
     }
 
     /**
      * 주문 취소 시 재고 복구 동시성 제어
+     * 주문 소유권은 상품 락을 기다리기 전에 확인하여 타인의 요청이 재고 락 경합을 만들지 않도록 합니다.
      */
     public void cancelOrder(Long orderId, Long userId) {
-        // 주문 정보를 이용해 락 대상 상품 ID 동적 식별
-        Long productId = orderService.getProductIdByOrderId(orderId);
+        Long productId = orderService.getProductIdForCancellation(orderId, userId);
 
         RLock lock = redissonClient.getLock("product:stock:" + productId);
         boolean lockAcquired = false;
@@ -110,9 +99,18 @@ public class RedissonLockStockFacade {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("서버 에러가 발생했습니다.");
         } finally {
-            if(lockAcquired && lock.isHeldByCurrentThread()){
+            if (lockAcquired && lock.isHeldByCurrentThread()) {
                 lock.unlock();
             }
+        }
+    }
+
+    private void consumePermission(Long userId, Long productId) {
+        try {
+            waitingQueueService.removeUser(userId, productId);
+        } catch (RuntimeException cleanupFailure) {
+            // 주문은 이미 커밋됐으므로 실패를 숨기지 않고 남은 권한은 활성 TTL로 만료됩니다.
+            log.warn("주문 대기열 권한 소비 실패 - UserId: {}, ProductId: {}", userId, productId, cleanupFailure);
         }
     }
 

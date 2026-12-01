@@ -5,10 +5,10 @@ import com.project.eshop_refact.domain.order.OrderIdempotencyService;
 import com.project.eshop_refact.domain.order.OrderRepository;
 import com.project.eshop_refact.domain.order.OrderRequestIdentity;
 import com.project.eshop_refact.domain.order.OrderService;
-import com.project.eshop_refact.domain.order.strategy.GeneralStockStrategy;
 import com.project.eshop_refact.domain.order.RedissonLockStockFacade;
 import com.project.eshop_refact.domain.product.Product;
 import com.project.eshop_refact.domain.product.ProductRepository;
+import com.project.eshop_refact.domain.product.ProductService;
 import com.project.eshop_refact.domain.user.User;
 import com.project.eshop_refact.domain.user.UserRepository;
 import com.project.eshop_refact.domain.user.UserRoleEnum;
@@ -65,7 +65,7 @@ class OrderDurableIdempotencyIntegrationTest extends MariaDbRedisIntegrationTest
     @Autowired OrderService orders;
     @SpyBean RedissonLockStockFacade facade;
     @Autowired OrderRepository repository;
-    @SpyBean GeneralStockStrategy stockStrategy;
+    @SpyBean ProductService productService;
     @Autowired ProductRepository products;
     @Autowired UserRepository users;
     @Autowired StringRedisTemplate redis;
@@ -135,7 +135,7 @@ class OrderDurableIdempotencyIntegrationTest extends MariaDbRedisIntegrationTest
             Object result = invocation.callRealMethod();
             inserts.await(10, TimeUnit.SECONDS);
             return result;
-        }).when(stockStrategy).decrease(anyLong(), anyInt());
+        }).when(productService).decreaseStock(anyLong(), anyInt());
         List<Object> results = concurrent(List.of(
                 () -> outcome(product.getId()), () -> outcome(other.getId())));
         assertThat(results.stream().filter(Long.class::isInstance).count()).isEqualTo(1);
@@ -151,7 +151,7 @@ class OrderDurableIdempotencyIntegrationTest extends MariaDbRedisIntegrationTest
             Object result = invocation.callRealMethod();
             inserts.await(10, TimeUnit.SECONDS);
             return result;
-        }).when(stockStrategy).decrease(anyLong(), anyInt());
+        }).when(productService).decreaseStock(anyLong(), anyInt());
         // DB 방어선을 독립 검증하기 위해 이 테스트에서만 상품 락을 우회합니다.
         doAnswer(invocation -> orders.order(invocation.getArgument(0), invocation.getArgument(1),
                 invocation.getArgument(2), invocation.getArgument(3)))
@@ -165,23 +165,11 @@ class OrderDurableIdempotencyIntegrationTest extends MariaDbRedisIntegrationTest
     }
 
     @Test
-    void expiredOwnersCleanupPreservesReplacementToken() {
-        doAnswer(invocation -> {
-            redis.opsForValue().set(cacheKey("expired"), "PROCESSING:replacement");
-            throw new BusinessException(ErrorCode.OUT_OF_STOCK);
-        }).when(stockStrategy).decrease(anyLong(), anyInt());
-        assertThatThrownBy(() -> request("expired", product.getId(), 1))
-                .isInstanceOf(BusinessException.class);
-        assertThat(redis.opsForValue().get(cacheKey("expired"))).isEqualTo("PROCESSING:replacement");
-    }
-
-    @Test
     @SuppressWarnings("unchecked")
     void redisWriteFailureAfterCommitStillReturnsAndRecoversOrder() {
         RedisTemplate<String, String> broken = mock(RedisTemplate.class);
         ValueOperations<String, String> values = mock(ValueOperations.class);
         when(broken.opsForValue()).thenReturn(values);
-        when(values.setIfAbsent(anyString(), anyString(), anyLong(), any(TimeUnit.class))).thenReturn(true);
         doThrow(new IllegalStateException("injected Redis write failure"))
                 .when(values).set(anyString(), anyString(), eq(24L), eq(TimeUnit.HOURS));
         OrderIdempotencyService withBrokenCache = new OrderIdempotencyService(broken, mapper, facade, metrics, orders);
@@ -222,24 +210,49 @@ class OrderDurableIdempotencyIntegrationTest extends MariaDbRedisIntegrationTest
     }
 
     @Test
-    void failedOrderReleasesOwnedMarkerAndAllowsRetry() {
+    void outOfStockLeavesNoRedisStateAndKeepsQueuePermissionForRetry() {
         assertThatThrownBy(() -> request("failure", product.getId(), 2))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.OUT_OF_STOCK);
         assertThat(redis.hasKey(cacheKey("failure"))).isFalse();
         assertThat(repository.count()).isZero();
         assertThat(stock(product.getId())).isEqualTo(1);
-        allow(owner.getId(), product.getId());
-        request("failure", product.getId(), 1);
+        assertThat(redis.opsForZSet().score(activeKey(product.getId()), owner.getId().toString())).isNotNull();
+
+        // 같은 입장권으로 수량을 줄여 다시 주문할 수 있고, 성공한 주문만 입장권을 소비합니다.
+        request("retry", product.getId(), 1);
         assertThat(repository.count()).isEqualTo(1);
+        assertThat(redis.opsForZSet().score(activeKey(product.getId()), owner.getId().toString())).isNull();
     }
 
     @Test
-    void failureDoesNotDeleteAnotherRequestsMarker() {
-        redis.opsForValue().set(cacheKey("occupied"), "PROCESSING:another-owner");
-        assertThatThrownBy(() -> request("occupied", product.getId(), 2))
-                .isInstanceOf(BusinessException.class);
-        assertThat(redis.opsForValue().get(cacheKey("occupied"))).isEqualTo("PROCESSING:another-owner");
+    void legacyProcessingValueIsIgnoredAndDatabaseDecides() {
+        redis.opsForValue().set(cacheKey("legacy"), "PROCESSING:legacy-owner");
+        Long id = request("legacy", product.getId(), 1);
+        assertThat(repository.count()).isEqualTo(1);
+        assertThat(redis.opsForValue().get(cacheKey("legacy"))).contains("\"orderId\":" + id);
+    }
+
+    @Test
+    void onePermissionCreatesOneOrderEvenWithConcurrentDifferentKeys() throws Exception {
+        Product plenty = products.save(new Product("plenty", 1000, 10));
+        allow(owner.getId(), plenty.getId());
+        List<Callable<Object>> calls = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            String key = "multi-" + i;
+            calls.add(() -> {
+                try {
+                    return request(key, plenty.getId(), 1);
+                } catch (BusinessException exception) {
+                    return exception.getErrorCode();
+                }
+            });
+        }
+        List<Object> results = concurrent(calls);
+        assertThat(results.stream().filter(Long.class::isInstance).count()).isEqualTo(1);
+        assertThat(results.stream().filter(value -> value == ErrorCode.QUEUE_WAITING).count()).isEqualTo(4);
+        assertThat(repository.count()).isEqualTo(1);
+        assertThat(stock(plenty.getId())).isEqualTo(9);
     }
 
     @Test
@@ -308,9 +321,13 @@ class OrderDurableIdempotencyIntegrationTest extends MariaDbRedisIntegrationTest
         return service.processOrderWithIdempotency(key, owner.getId(), productId, count).getOrderId();
     }
 
+    private String activeKey(Long productId) {
+        return "queue:{" + productId + "}:active";
+    }
+
     private void allow(Long userId, Long productId) {
         redis.opsForZSet().add(
-                "queue:{" + productId + "}:active",
+                activeKey(productId),
                 userId.toString(),
                 System.currentTimeMillis() + 600_000
         );

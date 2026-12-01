@@ -1,5 +1,8 @@
 package com.project.eshop_refact.controller;
 
+import org.springframework.dao.CannotAcquireLockException;
+import java.sql.SQLException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import com.project.eshop_refact.domain.product.ProductController;
 import com.project.eshop_refact.global.security.JwtUtil;
 import com.project.eshop_refact.global.security.SecurityConfig;
@@ -175,5 +178,41 @@ class ProductControllerTest {
                 .andExpect(jsonPath("$.message").value("가격수정 성공"))
                 .andExpect(jsonPath("$.data.price").value(newPrice))
                 .andDo(print());
+    }
+
+    @Test
+    @DisplayName("상품 가격 수정 충돌: 다른 요청이 먼저 상품을 변경하면 409를 반환한다")
+    @WithMockUser
+    void updateProductPrice_conflict() throws Exception {
+        given(productService.updateProductPrice(1L, 3000))
+                .willThrow(new ObjectOptimisticLockingFailureException(Product.class, 1L));
+
+        ProductDto.PriceUpdateRequest request = new ProductDto.PriceUpdateRequest();
+        ReflectionTestUtils.setField(request, "newPrice", 3000);
+
+        mockMvc.perform(patch("/api/products/{productId}/price", 1L)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"));
+    }
+
+    @Test
+    @DisplayName("상품 가격 수정 충돌: MariaDB가 오래된 행 쓰기를 거부(1020)해도 409를 반환한다")
+    @WithMockUser
+    void updateProductPrice_staleRowRejectedByDatabase() throws Exception {
+        given(productService.updateProductPrice(1L, 3000)).willThrow(new CannotAcquireLockException(
+                "stale", new SQLException("Record has changed since last read", "HY000", 1020)));
+
+        ProductDto.PriceUpdateRequest request = new ProductDto.PriceUpdateRequest();
+        ReflectionTestUtils.setField(request, "newPrice", 3000);
+
+        mockMvc.perform(patch("/api/products/{productId}/price", 1L)
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"));
     }
 }

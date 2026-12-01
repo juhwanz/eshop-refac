@@ -1,5 +1,8 @@
 package com.project.eshop_refact.config;
 
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.junit.jupiter.api.extension.ExtendWith;
 import com.project.eshop_refact.domain.user.UserRoleEnum;
 import com.project.eshop_refact.global.security.JwtUtil;
 import io.jsonwebtoken.Claims;
@@ -115,5 +118,30 @@ class JwtUtilTest {
 
         // Refresh Token은 인가 용도가 아니므로 권한(auth) Claim을 포함하지 않음을 검증
         assertThat(claims.get("auth")).isNull();
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    @DisplayName("검증 실패 로그에는 토큰 원문 대신 실패 유형만 남긴다")
+    void invalidTokenLogDoesNotContainToken(CapturedOutput output) {
+        String malformed = "eyJhbGciOiJIUzI1NiJ9.leak-marker-payload.signature";
+        String tampered = jwtUtil.createToken("leak@test.com", UserRoleEnum.USER) + "tampered";
+
+        assertThat(jwtUtil.getClaimsIfValid(malformed)).isNull();
+        assertThat(jwtUtil.getClaimsIfValid(tampered)).isNull();
+
+        assertThat(output.getAll())
+                .contains("유효하지 않은 JWT 토큰입니다.")
+                .doesNotContain("leak-marker-payload", tampered, "leak@test.com");
+    }
+
+    @Test
+    @DisplayName("같은 사용자에게 연속 발급한 Refresh Token도 서로 다르다")
+    void refreshTokensAreUnique() {
+        String first = jwtUtil.createRefreshToken("same@test.com");
+        String second = jwtUtil.createRefreshToken("same@test.com");
+
+        assertThat(first).isNotEqualTo(second);
+        assertThat(jwtUtil.getClaimsIfValid(first).getId()).isNotBlank();
     }
 }
