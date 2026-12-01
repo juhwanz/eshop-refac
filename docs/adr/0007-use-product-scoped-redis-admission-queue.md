@@ -2,6 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-09-08
+- 부분 대체: 활성 권한 소비 시점은 [ADR-0012](0012-consume-admission-only-on-created-order.md)가 대체
 
 ## 배경
 
