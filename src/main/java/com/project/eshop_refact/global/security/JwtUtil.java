@@ -1,7 +1,11 @@
 package com.project.eshop_refact.global.security;
 
 import com.project.eshop_refact.domain.user.UserRoleEnum;
-import io.jsonwebtoken.*;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtBuilder;
+import io.jsonwebtoken.JwtException;
+import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
@@ -11,6 +15,7 @@ import org.springframework.stereotype.Component;
 import java.security.Key;
 import java.util.Base64;
 import java.util.Date;
+import java.util.UUID;
 
 /**
  * JWT 생성, 파싱 및 유효성 검증을 담당하는 유틸리티 클래스
@@ -51,9 +56,19 @@ public class JwtUtil {
         return createJwt(username, null, "REFRESH", refreshTokenTime);
     }
 
+    /**
+     * Refresh Token 수명(ms)
+     * Redis에 저장하는 Refresh Token 상태의 TTL을 JWT 만료와 같은 기준으로 맞추기 위해 사용합니다.
+     */
+    public long getRefreshTokenTime() {
+        return refreshTokenTime;
+    }
+
     private String createJwt(String username, String role, String type, long expTime){
         Date now = new Date();
         JwtBuilder builder = Jwts.builder()
+                // 같은 사용자·같은 초에 발급돼도 토큰이 항상 달라지도록 고유 식별자를 부여합니다.
+                .setId(UUID.randomUUID().toString())
                 .setSubject(username)
                 .claim("type", type)
                 .setIssuedAt(now)
@@ -66,21 +81,16 @@ public class JwtUtil {
     /**
      * 토큰 서명 검증 및 Claims 추출
      * 예외 발생 시 로깅만 수행하고 null을 반환하여, 호출부(Filter)가 예외 처리가 아닌 흐름 제어에 집중하도록 설계했습니다.
+     * 예외 메시지에는 토큰 일부가 포함될 수 있으므로 로그에는 실패 유형만 남깁니다.
      */
     public Claims getClaimsIfValid(String token){
         try {
             return Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
-        } catch (io.jsonwebtoken.security.SecurityException | MalformedJwtException e) {
-            log.error("잘못된 JWT 서명입니다. (위조 가능성) {}", e.getMessage());
         } catch (ExpiredJwtException e) {
-            // 토큰 만료는 정상적인 인증 흐름의 일부이므로 WARN 레벨로 로깅하여 에러 트래킹 노이즈를 방지합니다.
-            log.warn("만료된 JWT 토큰입니다. {}", e.getMessage());
-        } catch (UnsupportedJwtException e) {
-            log.error("지원되지 않는 JWT 토큰입니다. {}", e.getMessage());
-        } catch (IllegalArgumentException e) {
-            log.error("JWT 토큰이 잘못되었습니다. (빈 값, 공백 등) {}", e.getMessage());
-        } catch (io.jsonwebtoken.io.DecodingException e) {
-            log.error("JWT 디코딩 실패 (형식 오류): {}", e.getMessage());
+            // 토큰 만료는 정상적인 인증 흐름의 일부이므로 별도 유형으로 구분합니다.
+            log.warn("만료된 JWT 토큰입니다.");
+        } catch (JwtException | IllegalArgumentException e) {
+            log.warn("유효하지 않은 JWT 토큰입니다. 유형: {}", e.getClass().getSimpleName());
         }
         return null;
     }

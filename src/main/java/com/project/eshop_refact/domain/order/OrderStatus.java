@@ -5,7 +5,6 @@ package com.project.eshop_refact.domain.order;
  */
 public enum OrderStatus {
     ORDER,      // 주문 접수
-    CANCEL,     // 주문 취소
-    COMPLETED   // 처리 완료
+    CANCEL      // 주문 취소
 }
 

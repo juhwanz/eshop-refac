@@ -7,7 +7,7 @@
 [![Build and Publish Image](https://github.com/juhwanz/eshop-refac/actions/workflows/deploy.yml/badge.svg)](https://github.com/juhwanz/eshop-refac/actions/workflows/deploy.yml)
 [![Secret Scan](https://github.com/juhwanz/eshop-refac/actions/workflows/secret-scan.yml/badge.svg)](https://github.com/juhwanz/eshop-refac/actions/workflows/secret-scan.yml)
 ![Java](https://img.shields.io/badge/Java-21-E76F00?logo=openjdk&logoColor=white)
-![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.0-6DB33F?logo=springboot&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.16-6DB33F?logo=springboot&logoColor=white)
 ![MariaDB](https://img.shields.io/badge/MariaDB-11.8-003545?logo=mariadb&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-Redisson-DC382D?logo=redis&logoColor=white)
 
@@ -25,8 +25,8 @@ E-Shop은 CRUD 기능의 수보다 **트래픽이 몰릴 때 어떤 불변조건
 
 | 핵심 문제 | 현재 접근 | 지키려는 조건 |
 |---|---|---|
-| 재고 정합성 | 상품별 Redisson 락, 도메인 검증, DB CHECK 선언 | 지원 주문 경로의 동시 차감 직렬화와 CHECK 적용 스키마의 음수 재고 저장 차단 |
-| 중복 주문 | Redis 처리 표시·응답 캐시, DB 멱등성 키 유일 제약 | 완료 요청의 기존 결과 복구와 실패 요청의 안전한 재시도 |
+| 재고 정합성 | 상품별 Redisson 락, 도메인 검증, 상품 낙관적 버전, DB CHECK 선언 | 지원 주문 경로의 동시 차감 직렬화, 오래된 상품 쓰기 거부와 CHECK 적용 스키마의 음수 재고 저장 차단 |
+| 중복 주문 | Redis 완료 응답 캐시, DB 멱등성 키 유일 제약 | 완료 요청의 기존 결과 복구와 실패 요청의 안전한 재시도 |
 | 유량 제어 | 상품별 Redis ZSet admission queue와 TTL 활성 권한 | 다른 상품의 혼잡 격리와 주문 상품·활성 권한 일치 |
 | 데이터 정합성·조회 | 커밋 이후 캐시 제거, Offset·No-Offset 조회 분리 | 롤백 안전한 캐시와 목적에 맞는 페이지 조회 |
 

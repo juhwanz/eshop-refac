@@ -1,14 +1,20 @@
 package com.project.eshop_refact.service;
 
-import com.project.eshop_refact.domain.order.*;
+import com.project.eshop_refact.domain.order.Order;
+import com.project.eshop_refact.domain.order.OrderDto;
+import com.project.eshop_refact.domain.order.OrderItem;
+import com.project.eshop_refact.domain.order.OrderRepository;
+import com.project.eshop_refact.domain.order.OrderRequestIdentity;
+import com.project.eshop_refact.domain.order.OrderService;
+import com.project.eshop_refact.domain.order.OrderStatus;
 import com.project.eshop_refact.domain.product.Product;
 import com.project.eshop_refact.domain.product.ProductCacheEvictEvent;
+import com.project.eshop_refact.domain.product.ProductService;
 import com.project.eshop_refact.domain.user.User;
 import com.project.eshop_refact.domain.user.UserRoleEnum;
 import com.project.eshop_refact.global.exception.BusinessException;
 import com.project.eshop_refact.global.exception.ErrorCode;
 import com.project.eshop_refact.domain.user.UserRepository;
-import com.project.eshop_refact.domain.order.strategy.StockStrategy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -35,7 +41,7 @@ import static org.mockito.Mockito.verify;
 /**
  * OrderService 비즈니스 로직 단위 테스트
  * 데이터베이스 연동 없이 Mockito를 활용하여 서비스 계층의 순수 도메인 흐름과 예외 처리,
- * 그리고 의존 객체(StockStrategy 등)와의 상호작용을 격리하여 검증합니다.
+ * 그리고 의존 객체(ProductService 등)와의 상호작용을 격리하여 검증합니다.
  */
 @ExtendWith(MockitoExtension.class)
 public class OrderServiceTest {
@@ -48,12 +54,12 @@ public class OrderServiceTest {
     @Mock
     private UserRepository userRepository;
     @Mock
-    private StockStrategy stockStrategy;
+    private ProductService productService;
     @Mock
     private ApplicationEventPublisher eventPublisher;
 
     @Test
-    @DisplayName("주문 생성 성공: 재고 차감 전략(Strategy) 수행 후 주문 정보가 저장된다")
+    @DisplayName("주문 생성 성공: 재고 차감 후 요청 식별자와 함께 주문 정보가 저장된다")
     void orderSuccess(){
         //Given
         Long userId = 1L;
@@ -66,14 +72,13 @@ public class OrderServiceTest {
 
         given(userRepository.findById(userId)).willReturn(Optional.of(user));
 
-        // 동시성 제어 전략 객체(StockStrategy)가 정상적으로 재고를 차감한 상품을 반환하도록 Stubbing
-        given(stockStrategy.decrease(productId, count)).willReturn(product);
+        given(productService.decreaseStock(productId, count)).willReturn(product);
 
         //When
-        orderService.order(userId, productId, count);
+        orderService.order(userId, productId, count, identity(productId, count));
 
         //Then
-        verify(stockStrategy).decrease(productId, count);
+        verify(productService).decreaseStock(productId, count);
         verify(orderRepository).save(any(Order.class));
     }
 
@@ -85,13 +90,13 @@ public class OrderServiceTest {
         given(userRepository.findById(userId)).willReturn(Optional.empty());
 
         // When & Then
-        assertThatThrownBy(() -> orderService.order(userId, 1L, 1))
+        assertThatThrownBy(() -> orderService.order(userId, 1L, 1, identity(1L, 1)))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.USER_NOT_FOUND);
     }
 
     @Test
-    @DisplayName("주문 실패: 재고 부족 시 전략 객체(StockStrategy)의 예외가 정상적으로 전파된다")
+    @DisplayName("주문 실패: 재고 부족 예외가 정상적으로 전파된다")
     void orderFail_outOfStock() {
         // Given
         Long userId = 1L;
@@ -101,12 +106,11 @@ public class OrderServiceTest {
         User user = new User("user@test.com", "pw", "user", UserRoleEnum.USER);
         given(userRepository.findById(userId)).willReturn(Optional.of(user));
 
-        // 전략 객체(Lock)에서 재고 부족 예외가 터진다고 가정
-        given(stockStrategy.decrease(productId, count))
+        given(productService.decreaseStock(productId, count))
                 .willThrow(new BusinessException(ErrorCode.OUT_OF_STOCK));
 
         // When & Then
-        assertThatThrownBy(() -> orderService.order(userId, productId, count))
+        assertThatThrownBy(() -> orderService.order(userId, productId, count, identity(productId, count)))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.OUT_OF_STOCK);
     }
@@ -201,7 +205,7 @@ public class OrderServiceTest {
     }
 
     @Test
-    @DisplayName("주문 취소 실패: 타인의 주문을 취소하려 할 경우 권한 예외(FORBIDDEN)가 발생한다")
+    @DisplayName("주문 취소 실패: 타인의 주문은 존재 여부를 노출하지 않고 ORDER_NOT_FOUND로 거절한다")
     void cancelOrder_fail_forbidden() {
         // Given
         Long orderId = 10L;
@@ -219,7 +223,29 @@ public class OrderServiceTest {
         // When & Then: 타인(2L)이 취소 요청 시 예외 발생 확인
         assertThatThrownBy(() -> orderService.cancelOrder(orderId, requesterId))
                 .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN_ACCESS);
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ORDER_NOT_FOUND);
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    @DisplayName("취소 락 대상 조회: 요청자가 소유한 주문의 상품 ID만 반환한다")
+    void getProductIdForCancellation_owned() {
+        given(orderRepository.findProductIdsByOrderIdAndUserId(10L, 1L)).willReturn(List.of(100L));
+
+        assertThat(orderService.getProductIdForCancellation(10L, 1L)).isEqualTo(100L);
+    }
+
+    @Test
+    @DisplayName("취소 락 대상 조회: 없는 주문과 타인 주문은 같은 ORDER_NOT_FOUND로 거절한다")
+    void getProductIdForCancellation_notOwned() {
+        given(orderRepository.findProductIdsByOrderIdAndUserId(10L, 2L)).willReturn(List.of());
+
+        assertThatThrownBy(() -> orderService.getProductIdForCancellation(10L, 2L))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ORDER_NOT_FOUND);
+    }
+
+    private static OrderRequestIdentity identity(Long productId, int count) {
+        return OrderRequestIdentity.of("order-key", productId, count);
     }
 }

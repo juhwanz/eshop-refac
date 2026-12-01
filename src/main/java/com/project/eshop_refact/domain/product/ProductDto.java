@@ -2,7 +2,9 @@ package com.project.eshop_refact.domain.product;
 
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
-import lombok.*;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 /**
  * 상품 API 데이터 전송 객체(DTO)

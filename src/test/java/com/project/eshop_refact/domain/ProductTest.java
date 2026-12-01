@@ -30,6 +30,19 @@ class ProductTest {
     }
 
     @Test
+    @DisplayName("실패 : 0 이하 수량으로 재고를 늘리면 예외가 발생하고 재고는 변하지 않는다")
+    void addStockFail() {
+        Product product = new Product("AIr-FOrce", 10000, 10);
+
+        assertThatThrownBy(() -> product.addStock(0))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_INPUT_VALUE);
+        assertThatThrownBy(() -> product.addStock(-1))
+                .isInstanceOf(BusinessException.class);
+        assertThat(product.getStockQuantity()).isEqualTo(10);
+    }
+
+    @Test
     @DisplayName("성공 : 재고 감소 로직 정상 동작")
     void removeStock(){
         //Given

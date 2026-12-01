@@ -1,18 +1,21 @@
 package com.project.eshop_refact.integration;
 
-import com.project.eshop_refact.domain.order.RedissonLockStockFacade;
+import com.project.eshop_refact.domain.order.OrderIdempotencyService;
 import com.project.eshop_refact.domain.product.Product;
 import com.project.eshop_refact.domain.user.User;
 import com.project.eshop_refact.domain.user.UserRoleEnum;
 import com.project.eshop_refact.domain.order.OrderRepository;
 import com.project.eshop_refact.domain.product.ProductRepository;
 import com.project.eshop_refact.domain.user.UserRepository;
+import com.project.eshop_refact.global.exception.BusinessException;
+import com.project.eshop_refact.global.exception.ErrorCode;
 import com.project.eshop_refact.integration.support.MariaDbRedisIntegrationTest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -24,7 +27,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * 제한된 동시 주문 시나리오에서 성공·실패 수와 최종 재고를 검증합니다.
+ * 서로 다른 사용자의 동시 주문을 운영 경로(멱등성 → 상품 락 → 대기열 권한 → 주문 트랜잭션)로 실행해
+ * 성공·실패 수와 최종 재고를 검증합니다.
  */
 @SpringBootTest(properties = {
         // 테스트 스레드가 락 획득 결과를 기다릴 수 있도록 한 테스트 전용 설정입니다.
@@ -36,7 +40,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 })
 public class OrderConcurrencyIntegrationTest extends MariaDbRedisIntegrationTest {
 
-    @Autowired private RedissonLockStockFacade redissonLockStockFacade;
+    @Autowired private OrderIdempotencyService orderIdempotencyService;
+    @Autowired private StringRedisTemplate redisTemplate;
     @Autowired private UserRepository userRepository;
     @Autowired private ProductRepository productRepository;
     @Autowired private OrderRepository orderRepository;
@@ -70,6 +75,14 @@ public class OrderConcurrencyIntegrationTest extends MariaDbRedisIntegrationTest
 
         AtomicInteger successCount = new AtomicInteger();
         AtomicInteger failCount = new AtomicInteger();
+        AtomicInteger unexpectedFailureCount = new AtomicInteger();
+        for (User user : users) {
+            redisTemplate.opsForZSet().add(
+                    "queue:{" + productId + "}:active",
+                    user.getId().toString(),
+                    System.currentTimeMillis() + 600_000
+            );
+        }
 
         // When
         for (int i = 0; i < threadCount; i++) {
@@ -77,10 +90,16 @@ public class OrderConcurrencyIntegrationTest extends MariaDbRedisIntegrationTest
             executorService.submit(() -> {
                 try {
                     User user = users.get(index);
-                    redissonLockStockFacade.order(user.getId(), productId, 1);
+                    orderIdempotencyService.processOrderWithIdempotency("order-" + index, user.getId(), productId, 1);
                     successCount.getAndIncrement();
+                } catch (BusinessException e) {
+                    if (e.getErrorCode() == ErrorCode.OUT_OF_STOCK) {
+                        failCount.getAndIncrement();
+                    } else {
+                        unexpectedFailureCount.getAndIncrement();
+                    }
                 } catch (Exception e) {
-                    failCount.getAndIncrement();
+                    unexpectedFailureCount.getAndIncrement();
                 } finally {
                     latch.countDown();
                 }
@@ -100,6 +119,7 @@ public class OrderConcurrencyIntegrationTest extends MariaDbRedisIntegrationTest
 
         assertThat(successCount.get()).isEqualTo(40);
         assertThat(failCount.get()).isEqualTo(5);
+        assertThat(unexpectedFailureCount.get()).isZero();
         assertThat(updatedProduct.getStockQuantity()).isEqualTo(0);
     }
 

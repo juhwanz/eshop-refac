@@ -7,22 +7,20 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * 주문 멱등성 처리
+ * Redis는 완료 응답 캐시일 뿐이며, 동시 요청의 수렴과 결과 복구는 상품 락 안의 완료 주문 재확인과
+ * `(user_id, idempotency_key)` DB 유일 제약이 담당합니다.
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor
 public class OrderIdempotencyService {
-
-    private static final DefaultRedisScript<Long> RELEASE = new DefaultRedisScript<>(
-            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
-            Long.class);
 
     private final RedisTemplate<String, String> redisTemplate;
     private final ObjectMapper objectMapper;
@@ -46,8 +44,6 @@ public class OrderIdempotencyService {
             return complete(redisKey, identity, completed.get());
         }
 
-        String token = "PROCESSING:" + UUID.randomUUID();
-        boolean owned = claim(redisKey, token);
         try {
             Long orderId;
             try {
@@ -64,10 +60,6 @@ public class OrderIdempotencyService {
             meterRegistry.counter("order.fail.count", "reason",
                     exception instanceof BusinessException ? "business_error" : "system_error").increment();
             throw exception;
-        } finally {
-            if (owned) {
-                release(redisKey, token);
-            }
         }
     }
 
@@ -85,7 +77,7 @@ public class OrderIdempotencyService {
     private CachedOrder readCache(String key) {
         try {
             String value = redisTemplate.opsForValue().get(key);
-            if (value == null || value.startsWith("PROCESSING")) {
+            if (value == null) {
                 return null;
             }
             CachedOrder cached = objectMapper.readValue(value, CachedOrder.class);
@@ -93,15 +85,6 @@ public class OrderIdempotencyService {
         } catch (Exception exception) {
             log.warn("주문 멱등성 캐시 읽기 실패; DB에서 확인합니다.");
             return null;
-        }
-    }
-
-    private boolean claim(String key, String token) {
-        try {
-            return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, token, 3, TimeUnit.MINUTES));
-        } catch (RuntimeException exception) {
-            log.warn("주문 멱등성 캐시 선점 실패; DB 유일 제약으로 보호합니다.");
-            return false;
         }
     }
 
@@ -113,13 +96,5 @@ public class OrderIdempotencyService {
             log.warn("주문 완료 캐시 저장 실패 - OrderId: {}", orderId);
         }
         return new OrderDto.CreateResponse(orderId);
-    }
-
-    private void release(String key, String token) {
-        try {
-            redisTemplate.execute(RELEASE, List.of(key), token);
-        } catch (RuntimeException exception) {
-            log.warn("주문 처리 표시 정리 실패; TTL로 만료됩니다.");
-        }
     }
 }

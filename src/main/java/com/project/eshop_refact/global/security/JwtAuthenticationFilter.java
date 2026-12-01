@@ -10,6 +10,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -19,7 +20,7 @@ import java.io.IOException;
 /**
  * JWT 기반 커스텀 인증 필터
  * HTTP 요청의 Authorization 헤더에서 JWT를 추출하여 유효성, 토큰 타입,
- * 블랙리스트 등록 여부를 검증한 후 SecurityContext에 인증 정보를 저장합니다.
+ * 블랙리스트 등록 여부와 현재 계정 상태를 검증한 후 SecurityContext에 인증 정보를 저장합니다.
  */
 @Component
 @RequiredArgsConstructor
@@ -59,21 +60,37 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // Redis 블랙리스트에 등록된 로그아웃 Access Token의 인증 요청을 거부합니다.
                 String isLogout = redisTemplate.opsForValue().get("BLACKLIST:" + token);
                 if(StringUtils.hasText(isLogout)){
-                    response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "로그아웃된 토큰입니다");
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"code\":\"INVALID_TOKEN\",\"message\":\"로그아웃된 토큰입니다.\"}");
                     return;
                 }
 
-                String email = claims.getSubject();
-                UserDetails userDetails = userDetailsServiceImpl.loadUserByUsername(email);
+                // 없는 사용자와 비활성 계정은 인증하지 않아 보호된 자원에서 동일한 401로 거절됩니다.
+                UserDetails userDetails = loadAuthenticatableUser(claims.getSubject());
+                if (userDetails != null) {
+                    UsernamePasswordAuthenticationToken authentication =
+                            new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
 
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-
-                authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authentication);
+                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                }
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    private UserDetails loadAuthenticatableUser(String email) {
+        try {
+            UserDetails userDetails = userDetailsServiceImpl.loadUserByUsername(email);
+            boolean usable = userDetails.isEnabled()
+                    && userDetails.isAccountNonLocked()
+                    && userDetails.isAccountNonExpired()
+                    && userDetails.isCredentialsNonExpired();
+            return usable ? userDetails : null;
+        } catch (UsernameNotFoundException exception) {
+            return null;
+        }
     }
 
 }

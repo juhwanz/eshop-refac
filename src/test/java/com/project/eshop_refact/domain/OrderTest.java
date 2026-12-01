@@ -10,7 +10,6 @@ import com.project.eshop_refact.global.exception.BusinessException;
 import com.project.eshop_refact.global.exception.ErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.List;
 
@@ -60,25 +59,6 @@ public class OrderTest {
         //Then
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCEL);
         assertThat(product.getStockQuantity()).isEqualTo(100);
-    }
-
-    @Test
-    @DisplayName("실패 : 이미 배송완료된(COMPLETED) 주문은 취소할 수 없다")
-    void cancelFail(){
-        // Given
-        User user = new User("test@test.com", "1234", "tester", UserRoleEnum.USER);
-        Product product = new Product("신발", 10000, 100);
-        OrderItem orderItem = OrderItem.createOrderItem(product, 1);
-        Order order = Order.createOrder(user, List.of(orderItem));
-
-        // 도메인 외부에서 임의로 상태를 변경할 수 없도록 캡슐화되어 있으므로,
-        // 예외 케이스 검증을 위해 리플렉션을 통해 강제로 COMPLETED 상태를 주입
-        ReflectionTestUtils.setField(order, "status", OrderStatus.COMPLETED);
-
-        // WHEN & THEN
-        assertThatThrownBy(order::cancel)
-                .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.CANNOT_CANCEL_ORDER);
     }
 
     @Test

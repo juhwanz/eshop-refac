@@ -4,7 +4,9 @@
 
 주문과 취소는 상품별 Redis 락을 획득한 뒤 DB 트랜잭션을 실행한다. 고정 lease 없이 Redisson watchdog으로 락을 갱신하며, 서비스의 커밋 또는 롤백 이후 소유 스레드가 해제한다. 획득 대기 시간은 `app.order.lock.wait-time`으로 설정한다. 기존 `lease-time` 설정은 제거했다.
 
-watchdog은 Redis 통신 단절이나 긴 JVM 정지에서 완전한 상호 배제를 보장하지 않는다. `stock_quantity >= 0` CHECK는 음수 저장을 차단하지만 갱신 유실이나 모든 장애 상황의 초과 판매를 차단하는 제약은 아니다.
+watchdog은 Redis 통신 단절이나 긴 JVM 정지에서 완전한 상호 배제를 보장하지 않는다. `stock_quantity >= 0` CHECK는 음수 저장만 차단한다.
+
+`Product`의 낙관적 버전(`@Version`)은 상품 락 밖의 가격 변경이나 락 장애로 겹친 쓰기가 오래된 재고·가격으로 행을 덮어쓰는 갱신 유실을 거부한다. MariaDB 11.8의 기본 `REPEATABLE READ`에서는 DB가 오래된 행 쓰기를 먼저 거부(오류 1020)하고, `READ COMMITTED`에서는 버전 조건이 거부한다. 두 경우 모두 API는 409 `CONCURRENT_UPDATE`로 응답하며 클라이언트가 최신 상태로 다시 시도한다. 기존 테이블에는 `ddl-auto: update`가 `version` 컬럼을 기본값 0으로 추가한다.
 
 ## 기존 MariaDB 테이블
 
@@ -35,9 +37,12 @@ DDL은 테이블 잠금을 수반할 수 있으며 일반 트랜잭션 롤백으
 
 `StockProtectionIntegrationTest`는 Testcontainers MariaDB·Redis에서 긴 트랜잭션의 watchdog 갱신, 락 대기자의 커넥션 비점유, 최종 주문·재고와 활성 권한 정리, CHECK 생성·음수 쓰기 차단을 검증한다. 기존 테이블의 CHECK를 제거한 격리된 테스트에서 Hibernate update가 제약을 추가하지 않는 것도 확인하고 명시적 DDL로 복원한다.
 
+`ProductWriteConflictIntegrationTest`는 주문과 겹친 오래된 가격 변경이 `REPEATABLE READ`와 `READ COMMITTED` 모두에서 거부되고 재고·가격이 맞는지 검증한다.
+
 ```bash
 ./gradlew test --tests '*RedissonLockStockFacadeTest'
 ./gradlew integrationTest --tests '*StockProtectionIntegrationTest'
+./gradlew integrationTest --tests '*ProductWriteConflictIntegrationTest'
 ```
 
 ## 관련 문서
