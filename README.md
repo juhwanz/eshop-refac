@@ -47,7 +47,7 @@ flowchart LR
 
 락과 DB 트랜잭션의 경계, 주문·취소 흐름, 대기열과 조회 전략은 [아키텍처 상세](docs/architecture.md)에서 설명합니다. `Product` 매핑의 DB CHECK는 신규 테이블에 생성되며 기존 테이블에는 [별도 적용 절차](docs/stock-protection.md)가 필요합니다.
 
-주요 기술은 Spring Data JPA, QueryDSL, MariaDB, Spring Data Redis, Redisson, Spring Security, JWT, ShedLock, Testcontainers와 GitHub Actions입니다.
+각 기술의 역할과 주문 흐름에서의 연결은 [기술 스택](docs/tech-stack.md)에서 확인할 수 있습니다.
 
 ## 빠른 시작
 
@@ -86,6 +86,7 @@ cp .env.example .env
 | [로컬 실행 가이드](docs/getting-started.md) | 환경변수, MariaDB, Redis와 애플리케이션 실행 |
 | [API 안내](docs/api.md) | endpoint, 인증, 멱등성 키와 응답 규격 |
 | [아키텍처 상세](docs/architecture.md) | 주문, 락, 대기열, 캐시, 조회와 인증 설계 |
+| [기술 스택](docs/tech-stack.md) | 백엔드, 시연 프런트엔드, 테스트와 CI에 쓰는 기술의 역할 |
 | [주문 멱등성](docs/order-idempotency.md) | 키 계약, DB 유일 제약과 장애 경계 |
 | [재고 보호](docs/stock-protection.md) | Redisson watchdog과 DB CHECK 적용 |
 | [테스트와 검증](docs/testing.md) | Gradle task, CI와 통합 테스트 |
