@@ -8,6 +8,7 @@ import com.project.eshop_refact.global.security.UserDetailsImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -38,16 +39,16 @@ public class UserController {
      */
     @Operation(summary = "회원가입", description = "이메일, 비밀번호, 사용자 이름으로 일반 사용자 계정을 생성합니다.")
     @SecurityRequirements
-    @io.swagger.v3.oas.annotations.responses.ApiResponses({
+    @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "회원가입 성공"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "400",
-                    description = "입력값 오류 또는 이미 가입된 이메일",
+                    description = "입력값 오류",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
             ),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(
                     responseCode = "409",
-                    description = "동시에 등록된 중복 이메일",
+                    description = "이미 가입된 이메일 (EMAIL_DUPLICATION)",
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class))
             )
     })

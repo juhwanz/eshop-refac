@@ -19,8 +19,11 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-import java.sql.SQLException;
 import java.util.stream.Collectors;
+
+import static com.project.eshop_refact.global.exception.DatabaseConstraintViolations.findConstraintViolation;
+import static com.project.eshop_refact.global.exception.DatabaseConstraintViolations.hasSqlErrorCode;
+import static com.project.eshop_refact.global.exception.DatabaseConstraintViolations.isUniqueViolation;
 
 /**
  * 전역 예외 처리기
@@ -31,8 +34,6 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    // MySQL·MariaDB의 유일 키 중복 오류 코드입니다.
-    private static final int MARIADB_DUPLICATE_ENTRY = 1062;
     // MariaDB REPEATABLE READ에서 읽은 뒤 다른 트랜잭션이 바꾼 행을 쓰려 할 때의 오류 코드입니다.
     private static final int MARIADB_RECORD_CHANGED_SINCE_LAST_READ = 1020;
 
@@ -158,7 +159,7 @@ public class GlobalExceptionHandler {
         log.warn("Data Integrity Violation : constraint={}",
                 violation != null ? violation.getConstraintName() : "unknown");
 
-        ErrorCode errorCode = isUniqueViolation(e, violation)
+        ErrorCode errorCode = isUniqueViolation(e)
                 ? ErrorCode.DUPLICATE_RESOURCE
                 : ErrorCode.DATA_INTEGRITY_VIOLATION;
 
@@ -199,30 +200,5 @@ public class GlobalExceptionHandler {
         ErrorCode errorCode = ErrorCode.INTERNAL_SERVER_ERROR;
 
         return new ResponseEntity<>(ErrorResponse.of(errorCode), errorCode.getHttpStatus());
-    }
-
-    private ConstraintViolationException findConstraintViolation(Throwable exception) {
-        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-            if (cause instanceof ConstraintViolationException violation) {
-                return violation;
-            }
-        }
-        return null;
-    }
-
-    private boolean isUniqueViolation(Throwable exception, ConstraintViolationException violation) {
-        if (violation != null && violation.getKind() == ConstraintViolationException.ConstraintKind.UNIQUE) {
-            return true;
-        }
-        return hasSqlErrorCode(exception, MARIADB_DUPLICATE_ENTRY);
-    }
-
-    private boolean hasSqlErrorCode(Throwable exception, int errorCode) {
-        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sqlException && sqlException.getErrorCode() == errorCode) {
-                return true;
-            }
-        }
-        return false;
     }
 }

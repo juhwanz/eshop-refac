@@ -2,6 +2,7 @@ package com.project.eshop_refact.controller;
 
 import com.project.eshop_refact.domain.order.*;
 import com.project.eshop_refact.global.security.JwtUtil;
+import com.project.eshop_refact.global.security.RestAuthenticationEntryPoint;
 import com.project.eshop_refact.global.security.SecurityConfig;
 import com.project.eshop_refact.global.security.UserDetailsImpl;
 import com.project.eshop_refact.domain.user.User;
@@ -19,6 +20,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -46,6 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * Spring Security와 멱등성 검증 등 컨트롤러 진입 전후의 인프라적 제어를 포함하여 테스트합니다.
  */
 @ActiveProfiles("test")
+@Import(RestAuthenticationEntryPoint.class)
 @WebMvcTest(controllers = OrderController.class,
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SecurityConfig.class))
 class OrderControllerTest {
