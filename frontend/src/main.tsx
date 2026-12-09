@@ -17,13 +17,18 @@ type AttemptMap = Partial<Record<number, CheckoutAttempt>>
 type StoreSession = Session & { attempts: AttemptMap }
 
 const pageCopy = {
-  catalog: { title: '스토어', description: '상품을 선택하고 대기열에 입장해 주문하세요.' },
+  catalog: { title: '스토어', description: '상품을 골라 대기열에 입장하고, 주문에 따라 재고가 어떻게 바뀌는지 확인하세요.' },
   orders: { title: '주문 내역', description: '주문 상태를 확인하고 필요한 주문을 취소하세요.' },
   admin: { title: '상품 관리', description: '신규 상품을 등록하거나 목록에서 상품을 골라 가격을 수정하세요.' },
-  demo: { title: '백엔드 시연', description: '같은 주문이 반복되거나 주문이 한꺼번에 몰리면 어떻게 처리되는지 확인하세요.' },
+  demo: { title: '백엔드 시연', description: '중복 요청, 동시 주문, 조회 가용성을 요청과 결과로 확인하세요.' },
 }
 type View = keyof typeof pageCopy
 const demoHash = '#backend-demo'
+const orderFlow = [
+  { label: '상품별 대기열', icon: 'clock' },
+  { label: '주문 처리', icon: 'receipt' },
+  { label: '재고 갱신', icon: 'box' },
+] as const
 
 function App() {
   const [session, setSession] = useState<StoreSession | null>(null)
@@ -123,7 +128,7 @@ function App() {
 
   return <>
     <header className="site-header">
-      <div className={admin ? 'header-inner has-admin' : 'header-inner'}>
+      <div className="header-inner">
         <button className="brand" onClick={() => navigate('catalog')} aria-label="E-Shop 상품 목록">
           <span><Icon name="bag" size={21} /></span>E-Shop
         </button>
@@ -143,9 +148,20 @@ function App() {
     </header>
 
     <main className="workspace">
-      <div className="page-heading">
-        <h1>{pageCopy[view].title}</h1>
-        <p>{pageCopy[view].description}</p>
+      <div className={view === 'catalog' ? 'page-heading store-intro' : 'page-heading'}>
+        <div className="page-heading-copy">
+          <h1>{pageCopy[view].title}</h1>
+          <p>{pageCopy[view].description}</p>
+          {view === 'catalog' && <button type="button" className="button intro-action" onClick={() => navigate('demo')}>
+            <span className="play-mark" aria-hidden="true" />백엔드 시연 보기
+          </button>}
+        </div>
+        {view === 'catalog' && <ol className="store-flow" aria-label="주문 단계">
+          {orderFlow.map(({ label, icon }) => <li key={label}>
+            <span className="store-flow-icon"><Icon name={icon} size={19} /></span>
+            <span>{label}</span>
+          </li>)}
+        </ol>}
       </div>
       {logoutError && <Feedback error={logoutError} />}
       {view === 'admin' && admin && <AdminProducts token={admin.token}

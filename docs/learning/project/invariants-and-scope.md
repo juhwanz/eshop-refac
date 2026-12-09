@@ -3,7 +3,7 @@
 - 분류: 프로젝트
 - 영역: 도메인·포트폴리오
 - 관련 역량 ID: P01
-- 관련 세션: [`../sessions/2026-09-10-project-invariants-and-scope.md`](../sessions/2026-09-10-project-invariants-and-scope.md)
+- 관련 세션: [`2026-09-10`](../sessions/2026-09-10-project-invariants-and-scope.md), [`2026-10-01`](../sessions/2026-10-01-project-invariants-and-scope.md)
 
 ## 학습 목표
 
@@ -31,7 +31,7 @@ E-Shop은 고트래픽 주문 상황에서 재고 초과 판매와 중복 주문
 
 - 재고: 동시 주문에서도 재고는 음수가 될 수 없고 실제 재고보다 많이 판매해서는 안 된다. `[CODE]` `Product.removeStock()`과 DB CHECK가 음수 재고를 방어하고, 상품별 Redisson 락이 지원 주문 경로의 차감과 취소를 직렬화한다.
 - 멱등성: 같은 사용자·키·payload의 재요청은 새 주문을 만들지 않고 기존 `orderId`를 반환하며, 같은 키의 다른 payload는 거절한다. `[CODE]` Redis는 최적화 계층이고 `(user_id, idempotency_key)` DB 유일 제약이 최종 방어선이다.
-- 실패 후 재시도: 실패한 요청은 자신이 소유한 Redis 처리 토큰만 제거해야 한다. 현재 코드는 다른 요청의 `PROCESSING` 토큰을 삭제하지 않으며, 선점 실패만으로 요청을 거절하지 않고 DB 확인과 상품 락 경로를 계속한다. `[CODE]`
+- 실패 후 재시도: Redis는 완료 응답만 캐시한다. 캐시에서 완료 응답을 찾지 못하면 DB를 확인하고, 아직 완료 주문이 없으면 상품 락 경로에서 다시 확인한다. `[CODE]`
 - 취소와 소유권: 주문 소유자만 취소할 수 있고, 같은 주문을 중복 취소해 재고를 두 번 복구해서는 안 된다. `[CODE]`
 - 캐시: 상품 데이터 변경에 따른 캐시 삭제는 DB 커밋 이후에 수행해야 한다. `[CODE]` `ProductCacheEvictEvent`는 `AFTER_COMMIT`에서 처리된다.
 - 대기열: 활성 권한은 사용자와 상품 범위가 일치해야 하며, 주문 경로는 자신이 책임지는 사용자의 해당 상품 권한만 정리해야 한다. `[CODE]`
@@ -47,7 +47,7 @@ E-Shop은 고트래픽 주문 상황에서 재고 초과 판매와 중복 주문
 ## 코드와 결정 근거
 
 - `[CODE]` [`Product`](../../../src/main/java/com/project/eshop_refact/domain/product/Product.java): 도메인 재고 검증과 DB CHECK 선언
-- `[CODE]` [`OrderIdempotencyService`](../../../src/main/java/com/project/eshop_refact/domain/order/OrderIdempotencyService.java): 사용자 범위 키, Redis 선점·정리와 DB 복구 경로
+- `[CODE]` [`OrderIdempotencyService`](../../../src/main/java/com/project/eshop_refact/domain/order/OrderIdempotencyService.java): 사용자 범위 키, Redis 완료 응답 캐시와 DB 복구 경로
 - `[CODE]` [`OrderService`](../../../src/main/java/com/project/eshop_refact/domain/order/OrderService.java): 주문 트랜잭션, 소유권 검증과 취소
 - `[CODE]` [`ProductCacheEventListener`](../../../src/main/java/com/project/eshop_refact/domain/product/ProductCacheEventListener.java): 커밋 이후 캐시 삭제
 - `[ADR]` [`ADR-0004`](../../adr/0004-protect-stock-with-watchdog-and-check.md), [`ADR-0005`](../../adr/0005-persist-order-idempotency-in-database.md), [`ADR-0007`](../../adr/0007-use-product-scoped-redis-admission-queue.md)
@@ -60,7 +60,7 @@ E-Shop은 고트래픽 주문 상황에서 재고 초과 판매와 중복 주문
 - 재고 0은 정상적인 품절 상태다. 금지되는 값은 0이 아니라 음수다.
 - DB CHECK는 음수 저장을 막지만 갱신 유실에 의한 초과 판매까지 완전히 막지는 못한다.
 - 로컬 부하 실험과 테스트 통과를 운영 용량, 고가용성 또는 SLO 보장으로 확대하지 않는다.
-- `[TODO]` [`../../architecture.md`](../../architecture.md)의 `PROCESSING → 중복 처리 오류` 상태도는 선점 실패 후에도 경로를 계속하는 현재 코드·[`../../order-idempotency.md`](../../order-idempotency.md)와 다르므로 후속 학습에서 사실 관계를 다시 확인한다.
+- `[ADR]` [ADR-0011](../../adr/0011-remove-order-idempotency-processing-marker.md)에서 `PROCESSING` 선점을 제거했다. 이전 버전이 남긴 값은 캐시 미스로 처리해 DB에서 확인한다.
 
 ## 예상 후속 질문
 
@@ -74,6 +74,6 @@ E-Shop은 고트래픽 주문 상황에서 재고 초과 판매와 중복 주문
 
 ## 남은 질문
 
-- `[TODO]` DB CHECK가 있어도 Redisson 분산 락이 필요한 이유는 무엇인가?
+- `[TODO]` DB CHECK와 Redisson 락의 역할 차이를 힌트 없이 다시 설명할 수 있는가?
 - `[TODO]` 상품별 대기열 권한과 정리 책임은 어떤 불변조건을 지키는가?
 - `[TODO]` 현재 구현이 보장하는 사실을 코드·테스트·실험 근거로 어떻게 구분할 것인가?
