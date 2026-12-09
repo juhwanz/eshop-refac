@@ -30,7 +30,7 @@ export function Catalog({ selected, onSelect, updates, version }: {
     <form className="search" onSubmit={search}>
       <Icon name="search" />
       <input aria-label="상품 이름" placeholder="상품 이름 검색" value={draft} onChange={(event) => setDraft(event.target.value)} />
-      <button className="button secondary">검색</button>
+      <button className="button primary">검색</button>
     </form>
     <ProductResults key={query + ':' + version} {...{ query, selected, onSelect, updates }} />
   </section>

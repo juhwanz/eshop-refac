@@ -10,6 +10,8 @@ const scenarios = {
   idempotency: {
     kind: 'order',
     label: '중복 주문 방지',
+    icon: 'receipt',
+    summary: '같은 주문 키로 요청 10건',
     title: '같은 주문을 동시에 보내면?',
     setup: '한 고객이 같은 상품과 수량을 같은 Idempotency-Key로 주문합니다.',
     requestCount: 10,
@@ -26,6 +28,8 @@ const scenarios = {
   stock: {
     kind: 'order',
     label: '동시 주문',
+    icon: 'box',
+    summary: '재고 40개에 주문 45건',
     title: '남은 재고보다 많은 주문이 몰리면?',
     setup: '고객 45명이 재고 40개인 같은 상품을 각각 1개씩 주문합니다.',
     requestCount: 45,
@@ -42,6 +46,8 @@ const scenarios = {
   availability: {
     kind: 'availability',
     label: '조회 가용성',
+    icon: 'search',
+    summary: 'DB 커넥션 5개에 조회 20건',
     title: '주문이 밀려도 상품을 조회할 수 있을까?',
     setup: 'DB 커넥션 풀을 5개로 제한한 통합 테스트에서 상품 조회 20건의 결과를 비교합니다.',
     result: '커넥션을 모두 점유한 경우 20건이 실패했고, Redis 락을 트랜잭션 밖에서 기다린 경우 20건이 모두 성공했어요.',
@@ -58,7 +64,7 @@ export function BackendDemo() {
   const [live, setLive] = useState(() => new URLSearchParams(window.location.search).get('demoMode') === 'live')
 
   return <div className="backend-demo">
-    <div className="demo-switches" role="group" aria-label="시연 방식">
+    <div className="demo-switches demo-modes" role="group" aria-label="시연 방식">
       <button className="button secondary demo-switch" aria-pressed={!live}
         onClick={() => setLive(false)}>테스트 결과 재생</button>
       <button className="button secondary demo-switch" aria-pressed={live}
@@ -90,23 +96,27 @@ function ReplayDemo() {
   }
 
   return <section className="backend-demo" aria-label="통합 테스트 결과 재생">
-    <div className="demo-switches" role="group" aria-label="시나리오">
+    <div className="demo-choices" role="group" aria-label="시나리오">
       {(Object.keys(scenarios) as Scenario[]).map((id) => <button key={id}
-        className="button secondary demo-switch" aria-pressed={id === selected} onClick={() => {
+        className="demo-choice" aria-pressed={id === selected} onClick={() => {
           if (id !== selected) {
             setSelected(id)
             setStep(0)
           }
-        }}>{scenarios[id].label}</button>)}
+        }}>
+        <span className="demo-choice-icon"><Icon name={scenarios[id].icon} size={19} /></span>
+        <span className="demo-choice-copy"><strong>{scenarios[id].label}</strong><small>{scenarios[id].summary}</small></span>
+      </button>)}
     </div>
 
-    <div className="demo-hero panel">
+    <div className="demo-hero demo-replay-hero panel">
       <div className="demo-hero-copy">
         <span className="pill positive">통합 테스트 결과 재생</span>
         <h2>{scenario.title}</h2>
         <p>{scenario.setup}</p>
       </div>
       <button className="button primary demo-play" onClick={play} disabled={playing}>
+        <span className="play-mark" aria-hidden="true" />
         {playing ? '재생 중…' : finished ? '다시 재생' : '시연 시작'}
       </button>
     </div>
@@ -160,7 +170,7 @@ function ReplayDemo() {
       </section>
     </div>}
 
-    <div className="demo-footer">
+    <div className="demo-footer" data-finished={finished}>
       <p role="status">{finished ? scenario.result : playing ? steps[step] + ' 중' : '시연을 시작하면 결과를 순서대로 볼 수 있어요.'}</p>
       <a href={testSource + scenario.source} target="_blank" rel="noreferrer">검증 테스트 코드<span className="demo-sr-only"> (새 탭)</span></a>
     </div>
