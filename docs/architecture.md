@@ -28,7 +28,7 @@ sequenceDiagram
 
     User->>Security: POST /api/orders
     Security->>Idempotency: userId + productId + Idempotency-Key
-    Idempotency->>Redis: 완료 응답 조회 또는 SET NX
+    Idempotency->>Redis: 완료 응답 조회
     alt 완료 응답 존재
         Idempotency-->>User: 저장된 orderId 반환
     else 새 요청
@@ -45,7 +45,8 @@ sequenceDiagram
             DB-->>Service: 쓰기 결과
             Service->>Redis: commit 이후 상품 캐시 제거
             Service-->>Facade: 트랜잭션 완료
-            Facade->>Redis: 락 및 상품 활성 권한 정리
+            Facade->>Redis: 락 보유 중 상품 활성 권한 소비
+            Facade->>Redis: 락 해제
             Idempotency->>Redis: 완료 응답 저장
             Idempotency-->>User: 201 Created
         end
@@ -61,6 +62,9 @@ sequenceDiagram
 - lease: 지정하지 않고 Redisson watchdog으로 소유 중인 락을 갱신
 - 해제 조건: 실제 획득했고 현재 스레드가 소유한 경우
 - 인터럽트: `Thread.currentThread().interrupt()`로 상태 복구
+- 대기열 권한 소비: 주문이 실제로 생성된 경우에만 락을 보유한 채 소비합니다. 재고 부족 같은 실패는 권한을 남겨 같은 입장권으로 다시 주문할 수 있고, 같은 사용자의 다른 키 요청은 소비 결과를 본 뒤 권한을 확인하므로 입장권 하나로 주문 하나만 생성됩니다.
+- 낙관적 버전: `Product`의 `@Version`이 상품 락 밖의 가격 변경이나 락 장애로 겹친 쓰기의 오래된 덮어쓰기를 거부하고 API는 409 `CONCURRENT_UPDATE`로 응답합니다.
+- 주문 취소: 요청자가 소유한 주문인지 상품 락 획득 전에 확인하며, 없는 주문과 타인 주문은 같은 404 `ORDER_NOT_FOUND`로 응답합니다.
 
 watchdog과 DB 재고 제약의 결정은 [ADR-0004](adr/0004-protect-stock-with-watchdog-and-check.md), 기존 MariaDB 테이블의 CHECK 확인·적용 절차는 [재고 보호 문서](stock-protection.md)에 기록합니다.
 
@@ -69,14 +73,14 @@ watchdog과 DB 재고 제약의 결정은 [ADR-0004](adr/0004-protect-stock-with
 ```text
 Redis 조회
   ├─ 완료 JSON → 요청 fingerprint 검증 후 기존 응답 반환
-  └─ 키 없음 또는 PROCESSING → DB 완료 주문 조회
+  └─ 키 없음 또는 읽을 수 없는 값 → DB 완료 주문 조회
        ├─ 완료 주문 존재 → 요청 fingerprint 검증 후 기존 응답 반환
-       └─ 완료 주문 없음 → SET NX로 PROCESSING 선점 시도 후 주문 경로 진행
+       └─ 완료 주문 없음 → 상품 락 경로 진행
             ├─ 주문 성공 → 완료 응답 캐시
-            └─ 주문 실패 → 자신이 선점한 PROCESSING만 삭제 → 클라이언트 재시도 가능
+            └─ 주문 실패 → Redis에 남는 상태 없음 → 클라이언트 재시도 가능
 ```
 
-`PROCESSING`은 중복 요청을 즉시 거절하는 상태가 아닙니다. 선점에 실패한 요청도 상품 락 안에서 DB 완료 주문을 다시 확인하고, DB 유일 제약과 저장된 fingerprint로 기존 결과 복구 또는 요청 충돌을 판정합니다. Redis는 처리 표시와 완료 응답 캐시이고 DB 결과가 최종 방어선입니다.
+Redis는 완료 응답 캐시일 뿐입니다. 같은 키의 동시 요청은 상품 락 안에서 DB 완료 주문을 다시 확인하고, DB 유일 제약과 저장된 fingerprint로 기존 결과 복구 또는 요청 충돌을 판정합니다. 실제로 중복 요청을 합치지 못하던 `PROCESSING` 처리 표시는 #55에서 제거했습니다.
 
 키 형식, TTL, payload 충돌과 장애 처리 계약은 [주문 멱등성 문서](order-idempotency.md), 결정 배경은 [ADR-0005](adr/0005-persist-order-idempotency-in-database.md)에 기록합니다.
 
@@ -132,8 +136,9 @@ No-Offset 커서는 마지막으로 받은 상품 ID입니다. 정렬 방향이 
 - Access Token과 Refresh Token을 분리하고 토큰 type claim을 확인합니다.
 - 로그인 실패는 계정별로 기록하며 연속 5회 실패 시 기본 15분 동안 임시 잠금합니다. 잠금 상태는 별도 트랜잭션과 사용자 행 락으로 갱신하고 만료 후 자동으로 새 시도를 허용합니다. 세부 결정은 [ADR-0006](adr/0006-use-temporary-login-lockout.md)에 기록합니다.
 - 사용자 없음, 비밀번호 불일치, 잠금과 비활성 상태는 로그인 API에서 같은 실패 응답으로 처리합니다.
-- Refresh Token은 `RT:{email}`에 14일 TTL로 저장합니다.
-- 재발급 시 저장된 토큰과 비교한 뒤 새 Refresh Token으로 교체합니다.
+- Access Token 인증과 Refresh Token 재발급은 현재 계정 상태를 확인합니다. `LOCKED`·`DELETED` 계정과 사라진 사용자의 토큰은 같은 401 `INVALID_TOKEN`으로 거절합니다.
+- 모든 토큰에 고유 `jti`를 부여합니다. Refresh Token은 원문 대신 SHA-256 해시를 `RT:{email}`에 JWT 만료와 같은 TTL로 저장합니다.
+- 재발급은 저장된 해시 비교와 새 해시 교체를 Lua로 원자 처리합니다. 같은 토큰의 동시 재발급은 하나만 성공하고 교체된 이전 토큰은 재사용할 수 없습니다.
 - 로그아웃 시 Refresh Token을 제거하고 남은 Access Token 수명만큼 blacklist를 유지합니다.
 - 상품 조회와 인증 진입 API 외의 요청은 기본적으로 인증이 필요합니다.
 - 상품 등록과 가격 수정은 `ADMIN` 역할이 필요합니다.

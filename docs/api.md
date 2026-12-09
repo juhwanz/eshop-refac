@@ -30,13 +30,22 @@
 
 ## 주문 멱등성
 
-`POST /api/orders`는 `Idempotency-Key` 요청 헤더가 필수입니다. 같은 사용자·키·상품 ID·수량의 완료 요청은 새 주문을 만들지 않고 기존 `orderId`와 HTTP 201을 반환합니다. 같은 사용자와 키에 다른 상품 또는 수량을 사용하면 409 `IDEMPOTENCY_CONFLICT`를 반환합니다.
+`POST /api/orders`는 `Idempotency-Key` 요청 헤더가 필수이며 누락하면 400 `INVALID_INPUT_VALUE`를 반환합니다. 같은 사용자·키·상품 ID·수량의 완료 요청은 새 주문을 만들지 않고 기존 `orderId`와 HTTP 201을 반환합니다. 같은 사용자와 키에 다른 상품 또는 수량을 사용하면 409 `IDEMPOTENCY_CONFLICT`를 반환합니다.
 
 키 형식, 저장 기간, 재시도와 장애 처리 계약은 [주문 멱등성 문서](order-idempotency.md)를 참고하세요.
 
 ## 응답 형식
 
 컨트롤러의 성공 응답은 `ApiResponse` 형식을 사용합니다. 전역 예외 처리기가 처리하는 비즈니스·입력 오류는 `ErrorResponse`로 반환합니다. Spring Security 필터 단계의 인증·인가 오류는 별도 보안 핸들러 또는 필터에서 반환합니다.
+
+| 상황 | 응답 |
+|---|---|
+| 필수 헤더·파라미터 누락, 읽을 수 없는 JSON, 타입 불일치 | 400 `INVALID_INPUT_VALUE` |
+| 없는 주문 또는 타인 주문 취소 | 404 `ORDER_NOT_FOUND` |
+| 다른 요청이 먼저 같은 상품을 변경 | 409 `CONCURRENT_UPDATE` |
+| 유일 제약 위반 | 409 `DUPLICATE_RESOURCE` |
+| 그 밖의 DB 제약 위반 | 409 `DATA_INTEGRITY_VIOLATION` |
+| 서버 내부 오류 | 500 `INTERNAL_SERVER_ERROR` (내부 메시지 미노출) |
 
 ## 관련 문서
 

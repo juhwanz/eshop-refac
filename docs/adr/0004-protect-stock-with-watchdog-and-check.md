@@ -2,6 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-09-08
+- 보완: 오래된 상품 쓰기 거부는 [ADR-0010](0010-reject-stale-product-writes-with-optimistic-version.md), 권한 정리 위치는 [ADR-0012](0012-consume-admission-only-on-created-order.md)
 
 ## 배경
 

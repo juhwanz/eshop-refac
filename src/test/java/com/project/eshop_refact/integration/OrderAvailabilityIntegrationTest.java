@@ -3,16 +3,19 @@ package com.project.eshop_refact.integration;
 import com.project.eshop_refact.domain.product.Product;
 import com.project.eshop_refact.domain.user.User;
 import com.project.eshop_refact.domain.user.UserRoleEnum;
-import com.project.eshop_refact.domain.order.RedissonLockStockFacade;
+import com.project.eshop_refact.domain.order.OrderIdempotencyService;
 import com.project.eshop_refact.domain.order.OrderRepository;
 import com.project.eshop_refact.domain.product.ProductRepository;
 import com.project.eshop_refact.domain.user.UserRepository;
 import com.project.eshop_refact.integration.support.MariaDbRedisIntegrationTest;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,7 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * [테스트 시뮬레이션 조건]
  * 1. hikari.maximum-pool-size=5 : 커넥션 풀을 극단적으로 제한
  * 2. hikari.connection-timeout=250 : 0.25초 내 커넥션 획득 실패 시 에러 발생
- * 3. DB 경로는 비관적 락 트랜잭션 5개가 풀을 점유한 뒤 조회를 시작하도록 동기화
+ * 3. DB 경로는 비관적 락을 보유한 긴 트랜잭션 5개가 풀을 점유한 뒤 조회를 시작하도록 동기화
+ *    (락 방식 자체가 아니라 트랜잭션 안에서 기다리는 동안 커넥션이 점유된다는 점을 보여줍니다)
  * 4. test.simulation.delay-ms=150 : Redis 락 경로의 트랜잭션 내부 로직에 지연 주입
  * 실제 운영 부하나 두 락 방식의 처리 속도를 비교하지 않습니다.
  */
@@ -50,7 +54,11 @@ public class OrderAvailabilityIntegrationTest extends MariaDbRedisIntegrationTes
     private static final int VIEW_COUNT = 20;
 
     @Autowired
-    private RedissonLockStockFacade redissonLockStockFacade;
+    private OrderIdempotencyService orderIdempotencyService;
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+    @Autowired
+    private EntityManager entityManager;
     @Autowired
     private UserRepository userRepository;
     @Autowired
@@ -83,12 +91,13 @@ public class OrderAvailabilityIntegrationTest extends MariaDbRedisIntegrationTes
         // Redis 락 대기는 DB 트랜잭션 진입 전에 발생하므로 조회가 사용할 커넥션을 점유하지 않습니다.
         TestResult redisResult = runRedisLockTest();
 
-        assertThat(redisResult.remainingStock()).isBetween(50,55);
+        assertThat(redisResult.remainingStock()).isEqualTo(50);
+        assertThat(redisResult.orderFailCount()).isZero();
         assertThat(redisResult.viewSuccessCount()).isEqualTo(VIEW_COUNT);
         assertThat(redisResult.viewFailCount()).isEqualTo(0);
     }
 
-    record TestResult(int remainingStock, int viewSuccessCount, int viewFailCount) {
+    record TestResult(int remainingStock, int orderFailCount, int viewSuccessCount, int viewFailCount) {
     }
 
     private void holdPessimisticLock(
@@ -97,7 +106,7 @@ public class OrderAvailabilityIntegrationTest extends MariaDbRedisIntegrationTes
             CountDownLatch releaseLocks
     ) {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            Product product = productRepository.findByIdWithPessimisticLock(productId).orElseThrow();
+            Product product = entityManager.find(Product.class, productId, LockModeType.PESSIMISTIC_WRITE);
             locksAcquired.countDown();
             await(releaseLocks, "DB connection 점유 시뮬레이션이 중단됐습니다.");
             product.removeStock(1);
@@ -146,7 +155,18 @@ public class OrderAvailabilityIntegrationTest extends MariaDbRedisIntegrationTes
     private TestResult runRedisLockTest() throws InterruptedException {
 
         Product product = productRepository.save(new Product("Hot Deal", 10000, 100));
-        User user = userRepository.save(new User("tester", "1234", "name", UserRoleEnum.USER));
+        // 입장권은 성공한 주문 하나에만 쓰이므로 주문마다 서로 다른 사용자를 준비합니다.
+        List<User> users = new ArrayList<>();
+        for (int i = 0; i < ORDER_COUNT; i++) {
+            User user = userRepository.save(new User("tester" + i, "1234", "name", UserRoleEnum.USER));
+            redisTemplate.opsForZSet().add(
+                    "queue:{" + product.getId() + "}:active",
+                    user.getId().toString(),
+                    System.currentTimeMillis() + 600_000
+            );
+            users.add(user);
+        }
+        AtomicInteger orderFail = new AtomicInteger();
 
         ExecutorService executor = Executors.newFixedThreadPool(ORDER_COUNT + VIEW_COUNT);
         CountDownLatch ready = new CountDownLatch(ORDER_COUNT + VIEW_COUNT);
@@ -159,13 +179,15 @@ public class OrderAvailabilityIntegrationTest extends MariaDbRedisIntegrationTes
         try {
             // 1. 재고 차감(동시성) 트래픽 발생
             for (int i = 0; i < ORDER_COUNT; i++) {
+                User user = users.get(i);
                 executor.submit(() -> {
                     ready.countDown();
                     try {
                         await(startTogether, "Redis 락 주문 시뮬레이션이 중단됐습니다.");
-                        redissonLockStockFacade.order(user.getId(), product.getId(), 1);
+                        orderIdempotencyService.processOrderWithIdempotency(
+                                "availability-" + user.getId(), user.getId(), product.getId(), 1);
                     } catch (Exception e) {
-                        // 의도적인 락 획득 실패 및 타임아웃 예외 무시
+                        orderFail.incrementAndGet();
                     } finally {
                         completed.countDown();
                     }
@@ -184,7 +206,7 @@ public class OrderAvailabilityIntegrationTest extends MariaDbRedisIntegrationTes
         }
 
         Product finalProduct = productRepository.findById(product.getId()).orElseThrow();
-        return new TestResult(finalProduct.getStockQuantity(), viewSuccess.get(), viewFail.get());
+        return new TestResult(finalProduct.getStockQuantity(), orderFail.get(), viewSuccess.get(), viewFail.get());
     }
 
     private void submitViewTasks(

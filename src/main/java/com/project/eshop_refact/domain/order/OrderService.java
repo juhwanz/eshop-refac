@@ -1,13 +1,12 @@
 package com.project.eshop_refact.domain.order;
 
-import com.project.eshop_refact.domain.order.strategy.PessimisticLockStrategy;
 import com.project.eshop_refact.domain.product.Product;
 import com.project.eshop_refact.domain.product.ProductCacheEvictEvent;
+import com.project.eshop_refact.domain.product.ProductService;
 import com.project.eshop_refact.domain.user.User;
 import com.project.eshop_refact.global.exception.BusinessException;
 import com.project.eshop_refact.global.exception.ErrorCode;
 import com.project.eshop_refact.domain.user.UserRepository;
-import com.project.eshop_refact.domain.order.strategy.StockStrategy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
@@ -25,17 +24,8 @@ public class OrderService {
 
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
-    private final StockStrategy stockStrategy;
+    private final ProductService productService;
     private final ApplicationEventPublisher eventPublisher;
-
-    /**
-     * 주문 생성
-     * 동시성 제어(Locking) 책임을 Strategy 계층에 위임하여 비즈니스 로직과 기술적 관심사를 분리합니다.
-     */
-    @Transactional
-    public Long order(Long userId, Long productId, int count){
-        return order(userId, productId, count, null);
-    }
 
     public Optional<Long> findCompletedOrder(Long userId, OrderRequestIdentity identity) {
         return orderRepository.findByUserIdAndIdempotencyKey(userId, identity.keyBytes())
@@ -45,30 +35,28 @@ public class OrderService {
                 });
     }
 
+    /**
+     * 주문 생성
+     * 상품 락은 호출자인 RedissonLockStockFacade가 트랜잭션 진입 전에 획득합니다.
+     */
     @Transactional
     public Long order(Long userId, Long productId, int count, OrderRequestIdentity identity) {
-        if (identity != null) {
-            Optional<Long> completed = findCompletedOrder(userId, identity);
-            if (completed.isPresent()) {
-                return completed.get();
-            }
+        Optional<Long> completed = findCompletedOrder(userId, identity);
+        if (completed.isPresent()) {
+            return completed.get();
         }
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.USER_NOT_FOUND));
 
-        Product product = stockStrategy.decrease(productId, count);
+        Product product = productService.decreaseStock(productId, count);
 
         OrderItem orderItem = OrderItem.createOrderItem(product, count);
         Order order = Order.createOrder(user, List.of(orderItem));
+        order.identifyRequest(identity);
 
-        if (identity != null) {
-            order.identifyRequest(identity);
-        }
         orderRepository.save(order);
-        if (identity != null) {
-            orderRepository.flush();
-        }
+        orderRepository.flush();
         return order.getId();
     }
 
@@ -87,12 +75,13 @@ public class OrderService {
 
     /**
      * 주문 취소 시 분산 락 획득 기준이 되는 상품 ID 조회
+     * 요청자가 소유한 주문만 조회하며, 없는 주문과 타인 주문은 같은 응답으로 거절해 존재 여부를 노출하지 않습니다.
+     * 현재 주문 API는 상품 하나로 구성된 주문만 생성합니다.
      */
-    public Long getProductIdByOrderId(Long orderId){
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow( () -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
-
-        return order.getOrderItems().get(0).getProduct().getId();
+    public Long getProductIdForCancellation(Long orderId, Long userId) {
+        return orderRepository.findProductIdsByOrderIdAndUserId(orderId, userId).stream()
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
     }
 
     @Transactional
@@ -100,8 +89,9 @@ public class OrderService {
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
 
+        // 락 획득 전 검증과 별개로 상태 변경 직전에 소유권을 다시 확인합니다.
         if(!order.getUser().getId().equals(userId)){
-            throw new BusinessException(ErrorCode.FORBIDDEN_ACCESS);
+            throw new BusinessException(ErrorCode.ORDER_NOT_FOUND);
         }
 
         if (order.isCancelled()) {

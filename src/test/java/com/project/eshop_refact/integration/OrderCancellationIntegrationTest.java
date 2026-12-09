@@ -173,7 +173,7 @@ class OrderCancellationIntegrationTest extends MariaDbRedisIntegrationTest {
     }
 
     @Test
-    @DisplayName("다른 사용자는 이미 생성된 주문을 취소할 수 없다")
+    @DisplayName("다른 사용자는 주문 존재 여부를 알 수 없고 이미 생성된 주문을 취소할 수 없다")
     void otherUserCannotCancelOrder() {
         TestOrder testOrder = createOrder();
         User otherUser = userRepository.save(
@@ -183,7 +183,7 @@ class OrderCancellationIntegrationTest extends MariaDbRedisIntegrationTest {
 
         assertThatThrownBy(() -> redissonLockStockFacade.cancelOrder(testOrder.orderId(), otherUser.getId()))
                 .isInstanceOf(BusinessException.class)
-                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.FORBIDDEN_ACCESS);
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ORDER_NOT_FOUND);
 
         assertThat(orderRepository.findById(testOrder.orderId()).orElseThrow().getStatus())
                 .isEqualTo(OrderStatus.ORDER);

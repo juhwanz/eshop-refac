@@ -189,4 +189,46 @@ class OrderControllerTest {
                 .andDo(print());
     }
 
+
+    @Test
+    @DisplayName("[실패] Idempotency-Key 헤더 누락 시 500이 아닌 400을 반환한다")
+    void createOrder_Fail_When_Idempotency_Key_Missing() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .with(csrf())
+                        .with(user(testUserDetails))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":100,\"count\":1}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT_VALUE"))
+                .andExpect(jsonPath("$.message").value("필수 요청 헤더가 없습니다: Idempotency-Key"));
+    }
+
+    @Test
+    @DisplayName("[실패] 읽을 수 없는 JSON 본문은 400을 반환한다")
+    void createOrder_Fail_When_Body_Malformed() throws Exception {
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", "malformed-body")
+                        .with(csrf())
+                        .with(user(testUserDetails))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT_VALUE"));
+    }
+
+    @Test
+    @DisplayName("[실패] 서버 내부 상태 예외는 내부 메시지를 노출하지 않는다")
+    void createOrder_Fail_Does_Not_Expose_Internal_Message() throws Exception {
+        given(orderIdempotencyService.processOrderWithIdempotency(anyString(), eq(1L), eq(100L), eq(1)))
+                .willThrow(new IllegalStateException("Redis 대기열 스크립트 결과가 없습니다."));
+
+        mockMvc.perform(post("/api/orders")
+                        .header("Idempotency-Key", "internal")
+                        .with(csrf())
+                        .with(user(testUserDetails))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"productId\":100,\"count\":1}"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value(ErrorCode.INTERNAL_SERVER_ERROR.getMessage()));
+    }
 }

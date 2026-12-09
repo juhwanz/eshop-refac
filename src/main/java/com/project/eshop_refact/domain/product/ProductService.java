@@ -68,30 +68,13 @@ public class ProductService {
 
 
     /**
-     * 비관적 락(Pessimistic Lock) 기반 재고 차감
-     * 트랜잭션 롤백 시 발생할 수 있는 캐시 정합성 문제를 방지하기 위해,
-     * @CacheEvict 대신 트랜잭션 커밋 성공 시점에만 동작하는 이벤트를 발행합니다.
-     * 실제 주문 경로에서는 호출되지 않으며(Redisson 도입의 비교 대조군인
-     * {@link com.project.eshop_refact.domain.order.strategy.PessimisticLockStrategy} 전용 구현입니다),
-     * DB 락 단독 시나리오는 {@code OrderAvailabilityIntegrationTest}가 이 리포지토리 메서드를 직접 재현합니다.
+     * 재고 차감
+     * 동시 주문 직렬화는 호출자인 RedissonLockStockFacade의 상품 락이 담당하고,
+     * 락이 깨지거나 다른 쓰기와 경합하면 Product의 낙관적 버전이 오래된 덮어쓰기를 거부합니다.
+     * 트랜잭션 롤백 시 캐시가 먼저 제거되지 않도록 커밋 이후에 동작하는 이벤트를 발행합니다.
      */
     @Transactional  // 쓰기
-    public Product decreaseStock(Long productId, int quantity) {
-        Product product = productRepository.findByIdWithPessimisticLock(productId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_NOT_FOUND));
-        product.removeStock(quantity);
-        eventPublisher.publishEvent(new ProductCacheEvictEvent(productId));
-        return product;
-    }
-
-
-    /**
-     * 분산 락(Distributed Lock) 기반 재고 차감
-     * 동시성 제어 락 획득/해제 책임은 외부 Facade 계층(Redisson)에 위임하고,
-     * 본 메서드는 순수 비즈니스 로직(재고 차감)에만 집중하도록 설계했습니다.
-     */
-    @Transactional  // 쓰기
-    public Product decreaseStockWithoutLock(Long productId, int quantity){
+    public Product decreaseStock(Long productId, int quantity){
         Product product = productRepository.findById(productId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.PRODUCT_NOT_FOUND));
         product.removeStock(quantity);

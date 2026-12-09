@@ -10,11 +10,15 @@
 | [0002](0002-use-mariadb-and-hibernate-schema-update.md) | MariaDB와 Hibernate 자동 schema 관리를 사용한다 | 채택·일부 대체 | 2026-09-05 |
 | [0003](0003-gate-image-publishing-on-ci-verification.md) | CI 검증 성공 후 commit SHA 이미지 게시 | 채택 | 2026-09-06 |
 | [0004](0004-protect-stock-with-watchdog-and-check.md) | 재고 보호에 Redisson watchdog과 DB CHECK를 사용한다 | 채택 | 2026-09-08 |
-| [0005](0005-persist-order-idempotency-in-database.md) | 주문 멱등성의 최종 기준을 DB에 둔다 | 채택 | 2026-09-08 |
+| [0005](0005-persist-order-idempotency-in-database.md) | 주문 멱등성의 최종 기준을 DB에 둔다 | 채택·일부 대체 | 2026-09-08 |
 | [0006](0006-use-temporary-login-lockout.md) | 로그인 실패는 별도 트랜잭션의 임시 잠금으로 제한한다 | 채택 | 2026-09-08 |
-| [0007](0007-use-product-scoped-redis-admission-queue.md) | 상품 단위 Redis admission queue를 사용한다 | 채택 | 2026-09-08 |
+| [0007](0007-use-product-scoped-redis-admission-queue.md) | 상품 단위 Redis admission queue를 사용한다 | 채택·일부 대체 | 2026-09-08 |
 | [0008](0008-manage-load-thresholds-from-repeatable-baselines.md) | 반복 가능한 baseline으로 부하 테스트 기준을 관리한다 | 채택 | 2026-09-09 |
 | [0009](0009-use-mariadb-for-integration-tests.md) | 통합 테스트 데이터베이스를 MariaDB로 통일한다 | 채택 | 2026-09-13 |
+| [0010](0010-reject-stale-product-writes-with-optimistic-version.md) | 상품 쓰기의 오래된 덮어쓰기를 낙관적 버전으로 거부한다 | 채택 | 2026-12-01 |
+| [0011](0011-remove-order-idempotency-processing-marker.md) | 주문 멱등성의 Redis 처리 표시를 제거한다 | 채택 | 2026-12-01 |
+| [0012](0012-consume-admission-only-on-created-order.md) | 대기열 입장권은 주문이 생성된 경우에만 상품 락 안에서 소비한다 | 채택 | 2026-12-01 |
+| [0013](0013-rotate-hashed-refresh-tokens-atomically.md) | Refresh Token은 해시로 저장하고 원자적으로 교체한다 | 채택 | 2026-12-01 |
 
 ## 생성 규칙
 

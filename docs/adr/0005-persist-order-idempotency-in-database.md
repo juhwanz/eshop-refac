@@ -2,6 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-09-08
+- 부분 대체: Redis 처리 표시 운영은 [ADR-0011](0011-remove-order-idempotency-processing-marker.md)이 대체
 
 ## 배경
 

@@ -9,6 +9,12 @@ import com.project.eshop_refact.domain.user.UserDto;
 import com.project.eshop_refact.global.exception.BusinessException;
 import com.project.eshop_refact.global.exception.ErrorCode;
 import com.project.eshop_refact.domain.user.UserRepository;
+import com.project.eshop_refact.domain.user.UserStatus;
+import io.jsonwebtoken.Claims;
+import org.mockito.ArgumentMatchers;
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -146,6 +152,8 @@ class UserServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.LOGIN_FAILED);
 
+        // 응답 시간으로 가입 여부를 추측하지 못하도록 없는 사용자도 비밀번호 비교를 수행합니다.
+        verify(passwordEncoder).matches(eq("password"), any());
         verifyNoInteractions(loginAttemptService);
     }
 
@@ -167,5 +175,92 @@ class UserServiceTest {
                 longThat(ttl -> ttl > 0 && ttl <= 60_000),
                 eq(TimeUnit.MILLISECONDS)
         );
+    }
+
+    @Test
+    @DisplayName("재발급 성공: 저장된 토큰과 일치하면 새 토큰 해시로 원자적으로 교체한다")
+    void reissue_rotates_atomically() {
+        User user = new User("test@test.com", "encodedPw", "tester", UserRoleEnum.USER);
+        givenRefreshClaims("old-refresh", "test@test.com");
+        when(userRepository.findByEmail("test@test.com")).thenReturn(Optional.of(user));
+        when(jwtUtil.createToken("test@test.com", UserRoleEnum.USER)).thenReturn("new-access");
+        when(jwtUtil.createRefreshToken("test@test.com")).thenReturn("new-refresh");
+        when(jwtUtil.getRefreshTokenTime()).thenReturn(1_000L);
+        when(redisTemplate.execute(any(RedisScript.class), eq(List.of("RT:test@test.com")),
+                ArgumentMatchers.<Object>any(), ArgumentMatchers.<Object>any(), ArgumentMatchers.<Object>any()))
+                .thenReturn(1L);
+
+        UserDto.TokenResponse response = userService.reissue(refreshRequest("old-refresh"));
+
+        assertThat(response.getAccessToken()).isEqualTo("new-access");
+        assertThat(response.getRefreshToken()).isEqualTo("new-refresh");
+        verify(redisTemplate).execute(any(RedisScript.class), eq(List.of("RT:test@test.com")),
+                ArgumentMatchers.<Object>argThat(old -> !"old-refresh".equals(old) && String.valueOf(old).length() == 64),
+                ArgumentMatchers.<Object>argThat(next -> !"new-refresh".equals(next) && String.valueOf(next).length() == 64),
+                eq("1000"));
+    }
+
+    @Test
+    @DisplayName("재발급 실패: 이미 교체됐거나 동시 요청에서 진 토큰은 INVALID_TOKEN으로 거절한다")
+    void reissue_rejects_stale_token() {
+        User user = new User("test@test.com", "encodedPw", "tester", UserRoleEnum.USER);
+        givenRefreshClaims("stale-refresh", "test@test.com");
+        when(userRepository.findByEmail("test@test.com")).thenReturn(Optional.of(user));
+        when(jwtUtil.createRefreshToken("test@test.com")).thenReturn("new-refresh");
+        when(redisTemplate.execute(any(RedisScript.class), any(List.class),
+                ArgumentMatchers.<Object>any(), ArgumentMatchers.<Object>any(), ArgumentMatchers.<Object>any()))
+                .thenReturn(0L);
+
+        assertThatThrownBy(() -> userService.reissue(refreshRequest("stale-refresh")))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_TOKEN);
+    }
+
+    @Test
+    @DisplayName("재발급 실패: LOCKED·DELETED 계정과 사라진 사용자는 토큰을 교체하지 않고 거절한다")
+    void reissue_rejects_inactive_or_missing_account() {
+        for (UserStatus status : new UserStatus[]{UserStatus.LOCKED, UserStatus.DELETED}) {
+            User user = new User("test@test.com", "encodedPw", "tester", UserRoleEnum.USER);
+            ReflectionTestUtils.setField(user, "status", status);
+            givenRefreshClaims("refresh", "test@test.com");
+            when(userRepository.findByEmail("test@test.com")).thenReturn(Optional.of(user));
+
+            assertThatThrownBy(() -> userService.reissue(refreshRequest("refresh")))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_TOKEN);
+        }
+        when(userRepository.findByEmail("test@test.com")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> userService.reissue(refreshRequest("refresh")))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_TOKEN);
+
+        verify(redisTemplate, never()).execute(any(RedisScript.class), any(List.class),
+                ArgumentMatchers.<Object>any(), ArgumentMatchers.<Object>any(), ArgumentMatchers.<Object>any());
+    }
+
+    @Test
+    @DisplayName("재발급 실패: Access Token은 재발급에 사용할 수 없다")
+    void reissue_rejects_access_token() {
+        Claims claims = org.mockito.Mockito.mock(Claims.class);
+        when(claims.get("type")).thenReturn("ACCESS");
+        when(jwtUtil.getClaimsIfValid("access")).thenReturn(claims);
+
+        assertThatThrownBy(() -> userService.reissue(refreshRequest("access")))
+                .isInstanceOf(BusinessException.class)
+                .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_TOKEN);
+        verifyNoInteractions(userRepository);
+    }
+
+    private void givenRefreshClaims(String token, String email) {
+        Claims claims = org.mockito.Mockito.mock(Claims.class);
+        when(claims.get("type")).thenReturn("REFRESH");
+        when(claims.getSubject()).thenReturn(email);
+        when(jwtUtil.getClaimsIfValid(token)).thenReturn(claims);
+    }
+
+    private static UserDto.RefreshRequest refreshRequest(String token) {
+        UserDto.RefreshRequest request = new UserDto.RefreshRequest();
+        ReflectionTestUtils.setField(request, "refreshToken", token);
+        return request;
     }
 }

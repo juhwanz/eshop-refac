@@ -10,7 +10,14 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 
 @RestController
@@ -31,7 +38,7 @@ public class OrderController {
             @RequestHeader(value = "Idempotency-Key") String idempotencyKey,
             @RequestBody @Valid OrderDto.CreateRequest requestDto,
             @AuthenticationPrincipal UserDetailsImpl userDetails
-    )throws Exception{
+    ) {
         Long userId = userDetails.getUser().getId();
         OrderDto.CreateResponse response = orderIdempotencyService.processOrderWithIdempotency(
                 idempotencyKey,
