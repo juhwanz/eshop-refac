@@ -13,6 +13,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.redis.core.StringRedisTemplate;
+
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,6 +29,7 @@ public class ProductCacheIntegrationTest extends MariaDbRedisIntegrationTest {
     @Autowired private ProductService productService;
     @Autowired private ProductRepository productRepository;
     @Autowired private CacheManager cacheManager; // RedisCacheManager 주입
+    @Autowired private StringRedisTemplate redis;
 
     // Redis는 전역 상태를 공유하는 외부 인프라이므로, 전체 테스트 실행 시
     // 테스트 간 간섭(Isolation 위반)을 방지하기 위해 매 테스트 전 캐시를 명시적으로 초기화합니다.
@@ -38,6 +42,21 @@ public class ProductCacheIntegrationTest extends MariaDbRedisIntegrationTest {
     @AfterEach
     void tearDown() {
         productRepository.deleteAll();
+    }
+
+    @Test
+    void readsProductCachedBeforeBootUpgrade() {
+        redis.opsForValue().set("products::42", """
+                {"@class":"com.project.eshop_refact.domain.product.ProductDto$Response",
+                 "id":42,"name":"Cached product","price":10000,"stockQuantity":5}
+                """, Duration.ofMinutes(1));
+
+        ProductDto.Response product = productService.getProductById(42L);
+
+        assertThat(product.getId()).isEqualTo(42L);
+        assertThat(product.getName()).isEqualTo("Cached product");
+        assertThat(product.getPrice()).isEqualTo(10_000);
+        assertThat(product.getStockQuantity()).isEqualTo(5);
     }
 
     @Test

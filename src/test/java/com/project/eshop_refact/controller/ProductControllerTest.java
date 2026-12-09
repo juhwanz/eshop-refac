@@ -3,6 +3,7 @@ package com.project.eshop_refact.controller;
 import org.springframework.dao.CannotAcquireLockException;
 import java.sql.SQLException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.orm.jpa.JpaSystemException;
 import com.project.eshop_refact.domain.product.ProductController;
 import com.project.eshop_refact.global.security.JwtUtil;
 import com.project.eshop_refact.global.security.SecurityConfig;
@@ -10,12 +11,14 @@ import com.project.eshop_refact.domain.product.Product;
 import com.project.eshop_refact.domain.product.ProductDto;
 import com.project.eshop_refact.domain.product.ProductService;
 import com.project.eshop_refact.global.security.UserDetailsServiceImpl;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.data.domain.Page;
@@ -48,16 +51,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class ProductControllerTest {
 
     @Autowired MockMvc mockMvc;
-    @Autowired ObjectMapper objectMapper;
+    @Autowired JsonMapper objectMapper;
 
-    @MockBean ProductService productService;
+    @MockitoBean ProductService productService;
 
     // WebMvcTest 환경에서 Security Filter Chain 및 Interceptor 통과를 위한 Mocking
-    @MockBean
+    @MockitoBean
     JwtUtil jwtUtil;
-    @MockBean
+    @MockitoBean
     UserDetailsServiceImpl userDetailsServiceImpl;
-    @MockBean
+    @MockitoBean
     RedisTemplate<String, String> redisTemplate;
 
     @Test
@@ -198,12 +201,16 @@ class ProductControllerTest {
                 .andExpect(jsonPath("$.code").value("CONCURRENT_UPDATE"));
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     @DisplayName("상품 가격 수정 충돌: MariaDB가 오래된 행 쓰기를 거부(1020)해도 409를 반환한다")
     @WithMockUser
-    void updateProductPrice_staleRowRejectedByDatabase() throws Exception {
-        given(productService.updateProductPrice(1L, 3000)).willThrow(new CannotAcquireLockException(
-                "stale", new SQLException("Record has changed since last read", "HY000", 1020)));
+    void updateProductPrice_staleRowRejectedByDatabase(boolean wrappedByJpa) throws Exception {
+        SQLException staleRow = new SQLException("Record has changed since last read", "HY000", 1020);
+        RuntimeException failure = wrappedByJpa
+                ? new JpaSystemException(new RuntimeException(staleRow))
+                : new CannotAcquireLockException("stale", staleRow);
+        given(productService.updateProductPrice(1L, 3000)).willThrow(failure);
 
         ProductDto.PriceUpdateRequest request = new ProductDto.PriceUpdateRequest();
         ReflectionTestUtils.setField(request, "newPrice", 3000);

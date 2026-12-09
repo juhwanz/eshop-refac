@@ -18,10 +18,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.sql.SQLException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
@@ -80,7 +82,13 @@ class ProductWriteConflictIntegrationTest extends MariaDbRedisIntegrationTest {
             assertThatThrownBy(() -> stalePriceUpdate.get(10, TimeUnit.SECONDS))
                     .isInstanceOf(ExecutionException.class)
                     .cause()
-                    .isInstanceOfAny(OptimisticLockingFailureException.class, CannotAcquireLockException.class);
+                    .satisfiesAnyOf(
+                            failure -> assertThat(failure).isInstanceOf(OptimisticLockingFailureException.class),
+                            failure -> assertThat(failure)
+                                    .isInstanceOfAny(CannotAcquireLockException.class, JpaSystemException.class)
+                                    .rootCause().isInstanceOfSatisfying(SQLException.class,
+                                            sqlException -> assertThat(sqlException.getErrorCode()).isEqualTo(1020))
+                    );
         } finally {
             orderCommitted.countDown();
             executor.shutdownNow();

@@ -1,6 +1,6 @@
 package com.project.eshop_refact.integration;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.eshop_refact.domain.order.OrderIdempotencyService;
 import com.project.eshop_refact.domain.order.OrderRepository;
 import com.project.eshop_refact.domain.order.OrderRequestIdentity;
@@ -21,9 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -63,13 +63,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderDurableIdempotencyIntegrationTest extends MariaDbRedisIntegrationTest {
     @Autowired OrderIdempotencyService service;
     @Autowired OrderService orders;
-    @SpyBean RedissonLockStockFacade facade;
+    @MockitoSpyBean RedissonLockStockFacade facade;
     @Autowired OrderRepository repository;
-    @SpyBean ProductService productService;
+    @MockitoSpyBean ProductService productService;
     @Autowired ProductRepository products;
     @Autowired UserRepository users;
     @Autowired StringRedisTemplate redis;
-    @Autowired ObjectMapper mapper;
+    @Autowired JsonMapper mapper;
     @Autowired MeterRegistry metrics;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
