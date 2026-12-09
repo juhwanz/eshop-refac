@@ -155,7 +155,7 @@ export function Checkout({ productId, token, attempt, onAttempt, onProduct, onLo
           queue.refresh()
         }}>새 주문 시작</button>
       </div> : <>
-        <div className="queue-box">
+        <div className="queue-box" data-state={queueState?.status}>
           <div className="queue-label"><Icon name={queueState?.status === 'ACTIVE' ? 'check' : 'clock'} /><h3>상품 대기열</h3></div>
           <p role="status">{prompt}
             {queueState?.status === 'WAITING' && queueState.rank !== null && <> · 내 순번 <strong>{queueState.rank}번</strong></>}
