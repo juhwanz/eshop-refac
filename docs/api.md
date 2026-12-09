@@ -41,6 +41,7 @@
 | 상황 | 응답 |
 |---|---|
 | 필수 헤더·파라미터 누락, 읽을 수 없는 JSON, 타입 불일치 | 400 `INVALID_INPUT_VALUE` |
+| 회원가입 이메일 중복 | 409 `EMAIL_DUPLICATION` |
 | 없는 주문 또는 타인 주문 취소 | 404 `ORDER_NOT_FOUND` |
 | 다른 요청이 먼저 같은 상품을 변경 | 409 `CONCURRENT_UPDATE` |
 | 유일 제약 위반 | 409 `DUPLICATE_RESOURCE` |

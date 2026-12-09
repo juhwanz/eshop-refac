@@ -6,6 +6,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.orm.jpa.JpaSystemException;
 import com.project.eshop_refact.domain.product.ProductController;
 import com.project.eshop_refact.global.security.JwtUtil;
+import com.project.eshop_refact.global.security.RestAuthenticationEntryPoint;
 import com.project.eshop_refact.global.security.SecurityConfig;
 import com.project.eshop_refact.domain.product.Product;
 import com.project.eshop_refact.domain.product.ProductDto;
@@ -21,6 +22,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Slice;
@@ -46,6 +48,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  * ProductController 웹 계층 슬라이스 테스트
  * SecurityConfig를 배제하고 컨트롤러 로직(요청 매핑, 파라미터 바인딩, 응답 포맷 검증)에 집중하여 테스트합니다.
  */
+@Import(RestAuthenticationEntryPoint.class)
 @WebMvcTest(controllers = ProductController.class,
         excludeFilters = @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SecurityConfig.class))
 class ProductControllerTest {
