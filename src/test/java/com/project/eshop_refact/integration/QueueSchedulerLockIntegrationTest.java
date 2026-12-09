@@ -6,7 +6,7 @@ import com.project.eshop_refact.integration.support.MariaDbRedisIntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -25,7 +25,7 @@ import static org.mockito.Mockito.doAnswer;
 class QueueSchedulerLockIntegrationTest extends MariaDbRedisIntegrationTest {
 
     @Autowired QueueScheduler scheduler;
-    @SpyBean WaitingQueueService queue;
+    @MockitoSpyBean WaitingQueueService queue;
 
     @Test
     void concurrentSchedulerInvocationsDoNotPromoteTwice() throws Exception {

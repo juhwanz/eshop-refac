@@ -10,13 +10,13 @@ import com.project.eshop_refact.global.exception.BusinessException;
 import com.project.eshop_refact.global.exception.ErrorCode;
 import com.project.eshop_refact.domain.order.RedissonLockStockFacade;
 import com.project.eshop_refact.global.security.UserDetailsServiceImpl;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
 import org.springframework.data.domain.Page;
@@ -51,19 +51,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class OrderControllerTest {
 
     @Autowired MockMvc mockMvc;
-    @Autowired ObjectMapper objectMapper;
+    @Autowired JsonMapper objectMapper;
 
-    @MockBean OrderService orderService;
-    @MockBean RedissonLockStockFacade redissonLockStockFacade;
-    @MockBean
+    @MockitoBean
+    OrderService orderService;
+    @MockitoBean RedissonLockStockFacade redissonLockStockFacade;
+    @MockitoBean
     OrderIdempotencyService orderIdempotencyService;
 
     // @WebMvcTest 환경에서 로드되는 Security Filter Chain을 통과하기 위한 의존성 Mocking
-    @MockBean
+    @MockitoBean
     JwtUtil jwtUtil;
-    @MockBean
+    @MockitoBean
     UserDetailsServiceImpl userDetailsServiceImpl;
-    @MockBean
+    @MockitoBean
     RedisTemplate<String, String> redisTemplate;
 
     private UserDetailsImpl testUserDetails;

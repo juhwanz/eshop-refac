@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
@@ -55,10 +55,10 @@ class JwtAccountStatusSecurityTest {
     private static final String EMAIL = "status@test.com";
 
     @Autowired MockMvc mockMvc;
-    @MockBean WaitingQueueService waitingQueueService;
-    @MockBean JwtUtil jwtUtil;
-    @MockBean UserDetailsServiceImpl userDetailsService;
-    @MockBean RedisTemplate<String, String> redisTemplate;
+    @MockitoBean WaitingQueueService waitingQueueService;
+    @MockitoBean JwtUtil jwtUtil;
+    @MockitoBean UserDetailsServiceImpl userDetailsService;
+    @MockitoBean RedisTemplate<String, String> redisTemplate;
 
     @BeforeEach
     @SuppressWarnings("unchecked")

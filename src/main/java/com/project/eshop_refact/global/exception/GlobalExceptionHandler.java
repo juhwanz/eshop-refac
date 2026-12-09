@@ -9,6 +9,7 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.orm.jpa.JpaSystemException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -134,6 +135,16 @@ public class GlobalExceptionHandler {
         log.warn("Cannot Acquire Lock : staleWrite={}", staleWrite);
         ErrorCode errorCode = staleWrite ? ErrorCode.CONCURRENT_UPDATE : ErrorCode.LOCK_ACQUISITION_FAILED;
         return new ResponseEntity<>(ErrorResponse.of(errorCode), errorCode.getHttpStatus());
+    }
+
+    @ExceptionHandler(JpaSystemException.class)
+    protected ResponseEntity<ErrorResponse> handleJpaSystemException(JpaSystemException e) {
+        if (hasSqlErrorCode(e, MARIADB_RECORD_CHANGED_SINCE_LAST_READ)) {
+            log.warn("Concurrent Update Conflict : MariaDB rejected a stale write");
+            ErrorCode errorCode = ErrorCode.CONCURRENT_UPDATE;
+            return new ResponseEntity<>(ErrorResponse.of(errorCode), errorCode.getHttpStatus());
+        }
+        return handleException(e);
     }
 
     /**

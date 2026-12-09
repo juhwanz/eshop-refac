@@ -11,13 +11,13 @@ import com.project.eshop_refact.global.exception.ErrorCode;
 import com.project.eshop_refact.global.security.UserDetailsImpl;
 import com.project.eshop_refact.global.security.UserDetailsServiceImpl;
 import com.project.eshop_refact.domain.user.UserService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.ComponentScan;
@@ -55,16 +55,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 class UserControllerTest {
 
     @Autowired MockMvc mockMvc;
-    @Autowired ObjectMapper objectMapper;
-    @MockBean UserService userService;
+    @Autowired JsonMapper objectMapper;
+    @MockitoBean UserService userService;
 
     // WebMvcTest 환경에서 Security Filter Chain 및 기타 Interceptor 통과를 위한 Mocking
-    @MockBean
+    @MockitoBean
     JwtUtil jwtUtil;
-    @MockBean
+    @MockitoBean
     UserDetailsServiceImpl userDetailsServiceImpl;
 
-    @MockBean
+    @MockitoBean
     RedisTemplate<String, String> redisTemplate;
 
     @Test

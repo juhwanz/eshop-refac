@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
 import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.serializer.GenericJackson2JsonRedisSerializer;
@@ -26,6 +27,7 @@ public class RedisConfig {
      * Spring Cache 환경설정
      * 외부 GUI 툴에서 캐시 데이터 확인이 용이하도록 JSON 직렬화를 적용하며,
      * 데이터 정합성(Stale Data) 문제를 최소화하기 위해 기본 TTL을 1분으로 제한합니다.
+     * Boot 3.5에서 기록한 상품 캐시를 읽을 수 있도록 Jackson 2 직렬화 형식을 유지합니다.
      */
     @Bean
     public RedisCacheManager cacheManager(RedisConnectionFactory connectionFactory) {
@@ -36,7 +38,10 @@ public class RedisConfig {
                 .serializeKeysWith(RedisSerializationContext.SerializationPair.fromSerializer(new StringRedisSerializer())) // Key : 일반 문자열로
                 .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(new GenericJackson2JsonRedisSerializer())); // V : JSON
 
-        return RedisCacheManager.builder(connectionFactory)
+        // 트랜잭션 커밋 후 캐시 무효화가 반환되기 전에 Redis에 반영되어야 합니다.
+        RedisCacheWriter cacheWriter = RedisCacheWriter.create(connectionFactory,
+                RedisCacheWriter.RedisCacheWriterConfigurer::immediateWrites);
+        return RedisCacheManager.builder(cacheWriter)
                 .cacheDefaults(config)
                 .build();
     }

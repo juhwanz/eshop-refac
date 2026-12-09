@@ -1,6 +1,6 @@
 package com.project.eshop_refact.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.eshop_refact.domain.order.OrderIdempotencyService;
 import com.project.eshop_refact.domain.order.OrderRequestIdentity;
 import com.project.eshop_refact.domain.order.OrderService;
@@ -36,7 +36,7 @@ class OrderIdempotencyServiceTest {
 
     @BeforeEach
     void prepare() {
-        service = new OrderIdempotencyService(redis, new ObjectMapper(), facade, new SimpleMeterRegistry(), orders);
+        service = new OrderIdempotencyService(redis, JsonMapper.builder().build(), facade, new SimpleMeterRegistry(), orders);
     }
 
     @Test
@@ -64,6 +64,18 @@ class OrderIdempotencyServiceTest {
         when(orders.findCompletedOrder(1L, identity)).thenReturn(Optional.of(3L));
         assertThat(service.processOrderWithIdempotency("key", 1L, 2L, 1).getOrderId()).isEqualTo(3L);
         verifyNoInteractions(facade);
+    }
+
+    @Test
+    void readsVersionOneCacheEntryWrittenBeforeJacksonUpgrade() {
+        String cachedOrder = """
+                {"version":1,"fingerprint":"%s","orderId":3}
+                """.formatted(identity.fingerprint());
+        when(redis.opsForValue()).thenReturn(values);
+        when(values.get("idempotency:order:1:key")).thenReturn(cachedOrder);
+
+        assertThat(service.processOrderWithIdempotency("key", 1L, 2L, 1).getOrderId()).isEqualTo(3L);
+        verifyNoInteractions(orders, facade);
     }
 
     @Test

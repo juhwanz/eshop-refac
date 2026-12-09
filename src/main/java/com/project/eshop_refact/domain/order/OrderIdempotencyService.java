@@ -1,6 +1,6 @@
 package com.project.eshop_refact.domain.order;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.project.eshop_refact.global.exception.BusinessException;
 import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +23,7 @@ import java.util.concurrent.TimeUnit;
 public class OrderIdempotencyService {
 
     private final RedisTemplate<String, String> redisTemplate;
-    private final ObjectMapper objectMapper;
+    private final JsonMapper objectMapper;
     private final RedissonLockStockFacade redissonLockStockFacade;
     private final MeterRegistry meterRegistry;
     private final OrderService orderService;
