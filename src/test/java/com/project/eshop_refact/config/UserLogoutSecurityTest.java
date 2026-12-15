@@ -16,6 +16,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -90,6 +91,26 @@ class UserLogoutSecurityTest {
                 .andExpect(content().string(not(containsString("refresh-token"))));
 
         verifyNoInteractions(userService);
+    }
+
+    @Test
+    @DisplayName("블랙리스트에 등록된 Access Token은 공통 401 응답으로 거절한다")
+    void rejects_blacklisted_access_token() throws Exception {
+        Claims claims = mock(Claims.class);
+        given(jwtUtil.getClaimsIfValid("revoked-token")).willReturn(claims);
+        given(claims.get("type")).willReturn("ACCESS");
+        @SuppressWarnings("unchecked")
+        ValueOperations<String, String> valueOperations = mock(ValueOperations.class);
+        given(redisTemplate.opsForValue()).willReturn(valueOperations);
+        given(valueOperations.get("BLACKLIST:revoked-token")).willReturn("logout");
+
+        mockMvc.perform(post("/api/users/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer revoked-token"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"))
+                .andExpect(jsonPath("$.message").value("유효한 인증 정보가 없습니다."));
+
+        verifyNoInteractions(userDetailsServiceImpl, userService);
     }
 
     private void assertUnauthorized(MockHttpServletRequestBuilder request) throws Exception {

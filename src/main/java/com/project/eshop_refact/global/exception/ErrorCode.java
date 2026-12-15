@@ -21,7 +21,7 @@ public enum ErrorCode {
     CONCURRENT_UPDATE(HttpStatus.CONFLICT, "다른 요청이 먼저 데이터를 변경했습니다. 다시 시도해 주세요."),
 
     // --- User ---
-    EMAIL_DUPLICATION(HttpStatus.BAD_REQUEST, "이미 가입된 이메일입니다."),
+    EMAIL_DUPLICATION(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     USER_NOT_FOUND(HttpStatus.NOT_FOUND, "사용자를 찾을 수 없습니다."),
     LOGIN_FAILED(HttpStatus.BAD_REQUEST, "이메일 또는 비밀번호가 일치하지 않습니다."), // 보안상 모호하게 주는 경우도 있음
     ACCOUNT_LOCKED(HttpStatus.FORBIDDEN, "계정이 잠겨 있습니다."),

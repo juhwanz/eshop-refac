@@ -3,9 +3,11 @@ package com.project.eshop_refact.domain.user;
 
 import com.project.eshop_refact.global.security.JwtUtil;
 import com.project.eshop_refact.global.exception.BusinessException;
+import com.project.eshop_refact.global.exception.DatabaseConstraintViolations;
 import com.project.eshop_refact.global.exception.ErrorCode;
 import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -62,7 +64,15 @@ public class UserService {
         UserRoleEnum role = UserRoleEnum.USER;
 
         User user = new User(requestDto.getEmail(), password, requestDto.getUsername(), role);
-        userRepository.save(user);
+        try {
+            userRepository.saveAndFlush(user);
+        } catch (DataIntegrityViolationException exception) {
+            // 신규 사용자 INSERT에서 ID는 DB가 생성하고 이메일만 고유한 사용자 입력값입니다.
+            if (DatabaseConstraintViolations.isUniqueViolation(exception)) {
+                throw new BusinessException(ErrorCode.EMAIL_DUPLICATION);
+            }
+            throw exception;
+        }
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)

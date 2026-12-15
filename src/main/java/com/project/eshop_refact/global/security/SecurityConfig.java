@@ -2,6 +2,7 @@ package com.project.eshop_refact.global.security;
 
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -27,6 +28,14 @@ public class SecurityConfig {
     private final RestAccessDeniedHandler deniedHandler;
 
     @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtFilterRegistration(
+            JwtAuthenticationFilter filter) {
+        FilterRegistrationBean<JwtAuthenticationFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    @Bean
     public PasswordEncoder passwordEncoder() {
         return new BCryptPasswordEncoder();
     }
@@ -42,10 +51,14 @@ public class SecurityConfig {
         http
                 .csrf(csrf->csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // 응답 작성 설정
                 .exceptionHandling(ex -> ex
+                        // 인증 실패 응답 생성
                         .authenticationEntryPoint(entryPoint)
+                        // 인가 실패 응답 생성
                         .accessDeniedHandler(deniedHandler)
                 )
+                //AuthorizationFilter
                 .authorizeHttpRequests(authz ->authz
                         .requestMatchers("/api/users/signup", "/api/users/login", "/api/users/reissue").permitAll()
                         .requestMatchers("/api/products/*/queue").authenticated()

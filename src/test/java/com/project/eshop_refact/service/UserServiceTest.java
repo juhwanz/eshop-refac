@@ -21,10 +21,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.sql.SQLException;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
@@ -76,8 +78,7 @@ class UserServiceTest {
         userService.signup(request);
 
         // Then
-        // 영속성 계층(Repository)의 save 메서드가 정상적으로 1회 호출되었는지 행위를 검증합니다.
-        verify(userRepository, times(1)).save(any(User.class));
+        verify(userRepository, times(1)).saveAndFlush(any(User.class));
     }
 
     @Test
@@ -93,6 +94,23 @@ class UserServiceTest {
         // When & Then
         // 비즈니스 예외가 발생하여 회원가입 흐름이 정상적으로 차단되는지 검증합니다.
         assertThrows(BusinessException.class, () -> userService.signup(request));
+    }
+
+    @Test
+    @DisplayName("중복 조회를 통과했어도 DB의 유일 제약에 걸리면 이메일 중복을 반환한다")
+    void signup_fail_when_database_rejects_duplicate_email() {
+        UserDto.SignupRequest request = new UserDto.SignupRequest();
+        request.setEmail("test@test.com");
+        request.setPassword("password123!");
+        request.setUsername("tester");
+
+        when(userRepository.findByEmail(request.getEmail())).thenReturn(Optional.empty());
+        when(passwordEncoder.encode(request.getPassword())).thenReturn("encoded_pw");
+        when(userRepository.saveAndFlush(any(User.class))).thenThrow(
+                new DataIntegrityViolationException("duplicate key", new SQLException("duplicate key", "23000", 1062)));
+
+        BusinessException exception = assertThrows(BusinessException.class, () -> userService.signup(request));
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.EMAIL_DUPLICATION);
     }
 
     @Test

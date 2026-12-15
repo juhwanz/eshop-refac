@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -29,6 +30,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final JwtUtil jwtUtil;
     private final UserDetailsServiceImpl userDetailsServiceImpl;
     private final RedisTemplate<String, String> redisTemplate;
+    private final RestAuthenticationEntryPoint entryPoint;
 
     /**
      * 토큰 검증이 불필요한 화이트리스트 경로에 대해 필터 로직을 생략합니다.
@@ -46,6 +48,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 || path.startsWith("/actuator/health/");
     }
 
+    // 요청에 담긴 JWT 확인해서. 이번 요청을 보낸 사용자가 누구인지 Security에 등록.
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException{
         String header = request.getHeader("Authorization");
@@ -59,10 +62,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
                 // Redis 블랙리스트에 등록된 로그아웃 Access Token의 인증 요청을 거부합니다.
                 String isLogout = redisTemplate.opsForValue().get("BLACKLIST:" + token);
-                if(StringUtils.hasText(isLogout)){
-                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-                    response.setContentType("application/json;charset=UTF-8");
-                    response.getWriter().write("{\"code\":\"INVALID_TOKEN\",\"message\":\"로그아웃된 토큰입니다.\"}");
+                if (StringUtils.hasText(isLogout)) {
+                    entryPoint.commence(request, response,
+                            new BadCredentialsException("로그아웃된 토큰입니다."));
                     return;
                 }
 

@@ -2,6 +2,7 @@ package com.project.eshop_refact.controller;
 
 import com.project.eshop_refact.domain.user.UserController;
 import com.project.eshop_refact.global.security.JwtUtil;
+import com.project.eshop_refact.global.security.RestAuthenticationEntryPoint;
 import com.project.eshop_refact.global.security.SecurityConfig;
 import com.project.eshop_refact.domain.user.User;
 import com.project.eshop_refact.domain.user.UserDto;
@@ -22,6 +23,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.FilterType;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -47,6 +49,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * UserController 웹 계층 슬라이스 테스트
  * SecurityConfig를 배제하고 컨트롤러의 요청 매핑, 입력값 검증(@Valid), 예외 처리 로직을 격리하여 테스트합니다.
  */
+@Import(RestAuthenticationEntryPoint.class)
 @WebMvcTest(controllers = UserController.class,
         excludeFilters = {
                 @ComponentScan.Filter(type = FilterType.ASSIGNABLE_TYPE, classes = SecurityConfig.class)
@@ -170,7 +173,7 @@ class UserControllerTest {
     }
 
     @Test
-    @DisplayName("회원가입 실패: 이미 존재하는 이메일 (비즈니스 예외)")
+    @DisplayName("회원가입 실패: 이미 존재하는 이메일은 409 EMAIL_DUPLICATION을 반환한다")
     @WithMockUser
     void signup_fail_duplicated_email() throws Exception{
         // given
@@ -187,7 +190,8 @@ class UserControllerTest {
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("EMAIL_DUPLICATION"))
                 .andDo(print());
     }
 

@@ -15,6 +15,7 @@ import com.project.eshop_refact.global.security.SecurityConfig;
 import com.project.eshop_refact.global.security.UserDetailsImpl;
 import com.project.eshop_refact.global.security.UserDetailsServiceImpl;
 import io.jsonwebtoken.Claims;
+import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,9 +29,14 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -55,6 +61,7 @@ class JwtAccountStatusSecurityTest {
     private static final String EMAIL = "status@test.com";
 
     @Autowired MockMvc mockMvc;
+    @Autowired SecurityFilterChain securityFilterChain;
     @MockitoBean WaitingQueueService waitingQueueService;
     @MockitoBean JwtUtil jwtUtil;
     @MockitoBean UserDetailsServiceImpl userDetailsService;
@@ -69,6 +76,20 @@ class JwtAccountStatusSecurityTest {
         given(jwtUtil.getClaimsIfValid(TOKEN)).willReturn(claims);
         ValueOperations<String, String> values = mock(ValueOperations.class);
         given(redisTemplate.opsForValue()).willReturn(values);
+    }
+
+    @Test
+    @DisplayName("실제 보안 필터 순서를 출력하고 JWT 인증이 인가보다 먼저 실행되는지 확인한다")
+    void printSecurityFilterChainOrder() {
+        List<Filter> filters = securityFilterChain.getFilters();
+
+        System.out.println("Spring Security 필터 실행 순서");
+        for (int index = 0; index < filters.size(); index++) {
+            System.out.printf("%2d. %s%n", index + 1, filters.get(index).getClass().getSimpleName());
+        }
+
+        assertThat(filters).extracting(Object::getClass)
+                .containsSubsequence(JwtAuthenticationFilter.class, AuthorizationFilter.class);
     }
 
     @Test
