@@ -79,4 +79,19 @@ public class OrderTest {
         assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCEL);
         assertThat(product.getStockQuantity()).isEqualTo(100);
     }
+
+    @Test
+    @DisplayName("주문 상품의 단가와 수량으로 주문 총액을 계산한다")
+    void calculatesTotalAmount() {
+        // Given — 단가 5,000원인 상품을 3개 담은 주문 생성
+        User user = new User("test@test.com", "1234", "tester", UserRoleEnum.USER);
+        Product product = new Product("신발", 5000, 100);
+        // When — order.calculateTotalAmount() 호출
+        OrderItem orderItem = OrderItem.createOrderItem(product, 3);
+        Order order = Order.createOrder(user, List.of(orderItem));
+        long total = order.calculateTotalAmount();
+
+        // Then — 결과가 15_000L인지 assertThat으로 검증
+        assertThat(total).isEqualTo(15_000L);
+    }
 }
