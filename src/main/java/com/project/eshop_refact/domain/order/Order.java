@@ -112,4 +112,10 @@ public class Order {
     public boolean isCancelled() {
         return this.status == OrderStatus.CANCEL;
     }
+
+    public long calculateTotalAmount(){
+        return orderItems.stream()
+                .mapToLong(item -> (long) item.getOrderPrice() * item.getCount())
+                .sum();
+    }
 }
